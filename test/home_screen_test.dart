@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snap_macros/screens/composer_screen.dart';
 import 'package:snap_macros/screens/home_screen.dart';
+import 'package:snap_macros/screens/my_foods_screen.dart';
 import 'package:snap_macros/screens/settings_screen.dart';
 import 'package:snap_macros/services/health_writer.dart';
 
@@ -78,39 +80,68 @@ void main() {
   });
 
   group('no API key', () {
-    testWidgets('camera is blocked with a prompt to Settings', (tester) async {
-      await h.init(apiKey: null);
-      await h.pump(tester, const HomeScreen());
-
-      await tester.tap(find.byKey(const Key('capture-camera')));
-      await tester.pumpAndSettle();
-
-      expect(h.photos.cameraCalls, 0);
-      expect(find.byKey(const Key('settings-prompt')), findsOneWidget);
-    });
-
-    testWidgets('gallery is blocked and the prompt opens Settings', (
+    testWidgets('Log a meal is blocked with a prompt to Settings', (
       tester,
     ) async {
       await h.init(apiKey: null);
       await h.pump(tester, const HomeScreen());
 
-      await tester.tap(find.byKey(const Key('capture-gallery')));
+      await tester.tap(find.byKey(const Key('log-meal')));
       await tester.pumpAndSettle();
-      expect(h.photos.galleryCalls, 0);
+
+      expect(find.byType(ComposerScreen), findsNothing);
+      expect(find.byKey(const Key('settings-prompt')), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('settings-prompt-open')));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsOneWidget);
     });
 
-    testWidgets('with a key the camera opens', (tester) async {
+    testWidgets('with a key Log a meal opens the composer', (tester) async {
       await h.init();
       await h.pump(tester, const HomeScreen());
-      await tester.tap(find.byKey(const Key('capture-camera')));
+      await tester.tap(find.byKey(const Key('log-meal')));
       await tester.pumpAndSettle();
-      expect(h.photos.cameraCalls, 1);
+      expect(find.byType(ComposerScreen), findsOneWidget);
       expect(find.byKey(const Key('settings-prompt')), findsNothing);
+    });
+  });
+
+  group('tabs (AC2)', () {
+    testWidgets('Today and My foods destinations, Today first', (tester) async {
+      await h.init();
+      await h.pump(tester, const HomeScreen());
+      expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.byKey(const Key('tab-today')), findsOneWidget);
+      expect(find.byKey(const Key('tab-foods')), findsOneWidget);
+      expect(find.byKey(const Key('daily-total-kcal')), findsOneWidget);
+      expect(find.byType(MyFoodsScreen), findsNothing);
+    });
+
+    testWidgets('My foods tab shows the foods, no back button', (tester) async {
+      await h.init();
+      await h.pump(tester, const HomeScreen());
+      await tester.tap(find.byKey(const Key('tab-foods')));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MyFoodsScreen), findsOneWidget);
+      expect(find.byKey(const Key('my-foods-empty')), findsOneWidget);
+      expect(find.byType(BackButton), findsNothing);
+      expect(find.byKey(const Key('log-meal')), findsNothing);
+      expect(find.byKey(const Key('daily-total-kcal')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('tab-today')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('daily-total-kcal')), findsOneWidget);
+      expect(find.byKey(const Key('log-meal')), findsOneWidget);
+    });
+
+    testWidgets('settings is still reachable from Today', (tester) async {
+      await h.init();
+      await h.pump(tester, const HomeScreen());
+      await tester.tap(find.byKey(const Key('open-settings')));
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
     });
   });
 
@@ -227,7 +258,9 @@ void main() {
       await h.pump(tester, const HomeScreen());
       await swipe(tester);
 
-      await tester.pumpAndSettle(const Duration(seconds: 10));
+      // Past the undo window, then look while the error snackbar is open.
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 500));
       expect(find.byKey(const Key('meal-a')), findsOneWidget);
       expect(find.textContaining('Kept'), findsOneWidget);
     });

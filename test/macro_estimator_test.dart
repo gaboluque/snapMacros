@@ -108,6 +108,36 @@ void main() {
       },
     );
 
+    test('text only sends no image block, just the text', () async {
+      late http.Request seen;
+      final est = build(
+        MockClient((r) async {
+          seen = r;
+          return ok();
+        }),
+      );
+      await est.estimate(null, note: '200 g chicken, 1 tbsp oil');
+      final content =
+          jsonDecode(seen.body)['messages'][0]['content'] as List<dynamic>;
+      expect(content.where((b) => b['type'] == 'image'), isEmpty);
+      expect(content, hasLength(1));
+      final text = promptOf(seen);
+      expect(text, contains('200 g chicken, 1 tbsp oil'));
+      expect(text, contains('no photo'));
+      expect(text, isNot(contains('in this photo')));
+    });
+
+    test('a photo prompt still mentions the photo', () async {
+      late http.Request seen;
+      await build(
+        MockClient((r) async {
+          seen = r;
+          return ok();
+        }),
+      ).estimate(photo);
+      expect(promptOf(seen), contains('photo'));
+    });
+
     test('re-analyze sends the note and the current items', () async {
       late http.Request seen;
       final est = build(

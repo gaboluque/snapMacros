@@ -10,12 +10,12 @@ import '../models/meal.dart';
 import '../providers.dart';
 import '../services/health_writer.dart';
 import '../services/meal_repository.dart';
-import '../services/photo_source.dart';
 import '../theme.dart';
 import '../widgets/macro_widgets.dart';
 import 'analyze_screen.dart';
+import 'composer_screen.dart';
 import 'confirm_screen.dart';
-import 'describe_screen.dart';
+import 'my_foods_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -32,6 +32,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   HealthStatus _status = HealthStatus.ready;
   bool _loaded = false;
   int? _goal;
+  int _tab = 0; // 0 Today, 1 My foods
 
   /// Swiped away but not yet deleted: the undo window is still open.
   final _pending = <String>{};
@@ -75,8 +76,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     await _load();
   }
 
-  Future<void> _capture(Future<Uint8List?> Function(PhotoSource) pick) async {
-    // Blocked before any photo is taken when there is no key to use it with.
+  Future<void> _logMeal() async {
+    // Blocked before the composer opens when there is no key to use it with.
     if (await ref.read(appConfigProvider).apiKey() == null) {
       if (!mounted) return;
       final open = await showDialog<bool>(
@@ -101,10 +102,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (open == true) await _openSettings();
       return;
     }
-    final photo = await pick(ref.read(photoSourceProvider));
-    if (photo == null || !mounted) return;
+    if (!mounted) return;
     final result = await Navigator.of(context).push<AnalysisResult>(
-      MaterialPageRoute(builder: (_) => DescribeScreen(photo: photo)),
+      MaterialPageRoute(builder: (_) => const ComposerScreen()),
     );
     if (result == null || !mounted) return;
     await _push<void>(
@@ -509,63 +509,75 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ),
   );
 
+  Widget _today() => ListView(
+    padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+    children: [
+      if (_status != HealthStatus.ready) ...[
+        _banner(),
+        const SizedBox(height: 12),
+      ],
+      _totals(),
+      const SizedBox(height: 12),
+      if (_loaded && _meals.isEmpty) _empty(),
+      for (final m in _meals) ...[_tile(m), const SizedBox(height: 8)],
+    ],
+  );
+
   @override
   Widget build(BuildContext context) {
     final date = MaterialLocalizations.of(
       context,
     ).formatMediumDate(DateTime.now());
+    final today = _tab == 0;
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Today'),
-            Text(date, style: Theme.of(context).textTheme.bodySmall),
-          ],
-        ),
+        title: today
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Today'),
+                  Text(date, style: Theme.of(context).textTheme.bodySmall),
+                ],
+              )
+            : const Text('My foods'),
         actions: [
-          IconButton(
-            key: const Key('open-settings'),
-            icon: const Icon(Icons.settings_outlined),
-            tooltip: 'Settings',
-            onPressed: _openSettings,
+          if (today)
+            IconButton(
+              key: const Key('open-settings'),
+              icon: const Icon(Icons.settings_outlined),
+              tooltip: 'Settings',
+              onPressed: _openSettings,
+            ),
+        ],
+      ),
+      // Rebuilt on every switch so the foods list is fresh after logging.
+      body: today ? _today() : const MyFoodsScreen(),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (i) => setState(() => _tab = i),
+        destinations: const [
+          NavigationDestination(
+            key: Key('tab-today'),
+            icon: Icon(Icons.today_outlined),
+            selectedIcon: Icon(Icons.today),
+            label: 'Today',
+          ),
+          NavigationDestination(
+            key: Key('tab-foods'),
+            icon: Icon(Icons.restaurant_menu_outlined),
+            selectedIcon: Icon(Icons.restaurant_menu),
+            label: 'My foods',
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
-        children: [
-          if (_status != HealthStatus.ready) ...[
-            _banner(),
-            const SizedBox(height: 12),
-          ],
-          _totals(),
-          const SizedBox(height: 12),
-          if (_loaded && _meals.isEmpty) _empty(),
-          for (final m in _meals) ...[_tile(m), const SizedBox(height: 8)],
-        ],
-      ),
-      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
-      floatingActionButton: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          FloatingActionButton(
-            key: const Key('capture-gallery'),
-            heroTag: 'gallery',
-            tooltip: 'Choose from gallery',
-            onPressed: () => _capture((s) => s.fromGallery()),
-            child: const Icon(Icons.photo_library_outlined),
-          ),
-          const SizedBox(width: 12),
-          FloatingActionButton.extended(
-            key: const Key('capture-camera'),
-            heroTag: 'camera',
-            icon: const Icon(Icons.photo_camera),
-            label: const Text('Snap meal'),
-            onPressed: () => _capture((s) => s.fromCamera()),
-          ),
-        ],
-      ),
+      floatingActionButton: today
+          ? FloatingActionButton.extended(
+              key: const Key('log-meal'),
+              icon: const Icon(Icons.add),
+              label: const Text('Log a meal'),
+              onPressed: _logMeal,
+            )
+          : null,
     );
   }
 }

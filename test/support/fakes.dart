@@ -125,16 +125,18 @@ class FakeEstimator implements MacroEstimator {
   Meal? result;
   Object? error;
   String? lastNote;
+  Uint8List? lastPhoto;
   List<MealItem>? lastItems;
   int calls = 0;
 
   @override
   Future<Meal> estimate(
-    Uint8List jpegBytes, {
+    Uint8List? jpegBytes, {
     String? note,
     List<MealItem>? currentItems,
   }) async {
     calls++;
+    lastPhoto = jpegBytes;
     lastNote = note;
     lastItems = currentItems;
     if (error != null) throw error!;
@@ -153,16 +155,20 @@ class FakeEstimator implements MacroEstimator {
 class FakePhotoSource implements PhotoSource {
   int cameraCalls = 0;
   int galleryCalls = 0;
+
+  /// What the next pick yields; null means the user cancelled.
+  Uint8List? cameraBytes;
+  Uint8List? galleryBytes;
   @override
   Future<Uint8List?> fromCamera() async {
     cameraCalls++;
-    return null;
+    return cameraBytes;
   }
 
   @override
   Future<Uint8List?> fromGallery() async {
     galleryCalls++;
-    return null;
+    return galleryBytes;
   }
 }
 

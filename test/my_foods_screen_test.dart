@@ -16,7 +16,8 @@ void main() {
     tester.view.physicalSize = const Size(412, 900);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    await h.pump(tester, const MyFoodsScreen());
+    // The screen is a tab body: Home owns the Scaffold.
+    await h.pump(tester, const Scaffold(body: MyFoodsScreen()));
   }
 
   Future<void> type(WidgetTester t, String key, String text) async {

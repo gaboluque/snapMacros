@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:snap_macros/models/meal.dart';
@@ -80,6 +82,44 @@ void main() {
     await h.pumpConfirm(tester, meal());
     expect(h.repo.added, isEmpty);
     expect(h.health.written, isEmpty);
+  });
+
+  group('text-only meal (AC1)', () {
+    testWidgets('no photo header: plain app bar with the name below', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal(), noPhoto: true);
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Confirm meal'), findsOneWidget);
+      expect(find.text('Chicken and rice'), findsOneWidget);
+      expect(find.byType(FlexibleSpaceBar), findsNothing);
+    });
+
+    testWidgets('re-analyze sends no photo, only the note', (tester) async {
+      h.estimator.result = meal();
+      await h.pumpConfirm(tester, meal(), noPhoto: true);
+      await tester.tap(find.byKey(const Key('reanalyze-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note-field')), 'less oil');
+      await tester.tap(find.byKey(const Key('reanalyze-submit')));
+      await tester.pumpAndSettle();
+      expect(h.estimator.calls, 1);
+      expect(h.estimator.lastPhoto, isNull);
+      expect(h.estimator.lastNote, 'less oil');
+    });
+
+    testWidgets('an empty photo (saved meal without a thumbnail) is no photo', (
+      tester,
+    ) async {
+      h.estimator.result = meal();
+      await h.pumpConfirm(tester, meal(), photo: Uint8List(0));
+      await tester.tap(find.byKey(const Key('reanalyze-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note-field')), 'x');
+      await tester.tap(find.byKey(const Key('reanalyze-submit')));
+      await tester.pumpAndSettle();
+      expect(h.estimator.lastPhoto, isNull);
+    });
   });
 
   group('item editing', () {

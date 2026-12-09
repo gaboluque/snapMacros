@@ -10,24 +10,25 @@ import '../services/macro_estimator.dart';
 
 /// What the capture flow hands to the confirm screen.
 class AnalysisResult {
-  const AnalysisResult({
-    required this.draft,
-    required this.photo,
-    required this.thumbnail,
-  });
+  const AnalysisResult({required this.draft, this.photo, this.thumbnail});
   final Meal draft;
 
   /// The prepared (downscaled) JPEG, kept for "Re-analyze with a note".
-  final Uint8List photo;
-  final Uint8List thumbnail;
+  /// Null for a text-only meal.
+  final Uint8List? photo;
+  final Uint8List? thumbnail;
 }
 
-/// Prepares the photo and asks Claude, showing "Estimating…". Pops with an
-/// [AnalysisResult], or null when the user backs out. A failure keeps the
-/// photo and offers a retry.
+/// Prepares the photo (if any) and asks Claude, showing "Estimating…". Pops
+/// with an [AnalysisResult], or null when the user backs out. A failure keeps
+/// the photo and offers a retry. At least one of [photo] and [note] is needed.
 class AnalyzeScreen extends ConsumerStatefulWidget {
-  const AnalyzeScreen({super.key, required this.photo, this.note});
-  final Uint8List photo;
+  const AnalyzeScreen({super.key, this.photo, this.note})
+    : assert(
+        photo != null || note != null,
+        'AnalyzeScreen needs a photo or a note',
+      );
+  final Uint8List? photo;
 
   /// Optional user description forwarded to the estimator.
   final String? note;
@@ -63,8 +64,9 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
     final prep = ref.read(imagePrepProvider);
     final estimator = ref.read(macroEstimatorProvider);
     try {
+      final source = widget.photo;
       try {
-        _prepared ??= await prep.forUpload(widget.photo);
+        if (source != null) _prepared ??= await prep.forUpload(source);
       } on Exception catch (e) {
         developer.log('Photo preparation failed: ${e.runtimeType}');
         throw const EstimatorException(
@@ -72,9 +74,9 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
           "Couldn't read that photo, try another",
         );
       }
-      final jpeg = _prepared!;
+      final jpeg = _prepared;
       final draft = await estimator.estimate(jpeg, note: widget.note);
-      final thumbnail = await prep.thumbnail(jpeg);
+      final thumbnail = jpeg == null ? null : await prep.thumbnail(jpeg);
       if (!mounted) return;
       Navigator.of(
         context,
@@ -95,14 +97,16 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          Image.memory(
-            widget.photo,
-            fit: BoxFit.cover,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black),
-          ),
-          // Scrim keeps the text readable on any photo.
-          const ColoredBox(color: Color(0x99000000)),
+          if (widget.photo != null) ...[
+            Image.memory(
+              widget.photo!,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black),
+            ),
+            // Scrim keeps the text readable on any photo.
+            const ColoredBox(color: Color(0x99000000)),
+          ],
           SafeArea(
             child: Center(
               child: Padding(

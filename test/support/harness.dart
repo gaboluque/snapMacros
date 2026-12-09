@@ -75,6 +75,8 @@ class Harness {
     WidgetTester tester,
     Meal draft, {
     double height = 1100,
+    Uint8List? photo,
+    bool noPhoto = false,
   }) async {
     // The confirm screen is laid out for a real phone, not the 800x600 default,
     // and tall enough that the first items and their controls sit above the
@@ -86,7 +88,10 @@ class Harness {
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     nav.push(
       MaterialPageRoute<void>(
-        builder: (_) => ConfirmScreen(draft: draft, photo: Uint8List(4)),
+        builder: (_) => ConfirmScreen(
+          draft: draft,
+          photo: noPhoto ? null : (photo ?? Uint8List(4)),
+        ),
       ),
     );
     await tester.pumpAndSettle();

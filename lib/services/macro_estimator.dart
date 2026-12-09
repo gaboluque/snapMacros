@@ -111,15 +111,25 @@ class MacroEstimator {
   static String _prompt(
     String? note,
     List<MealItem>? currentItems,
-    List<FoodEntry> known,
-  ) {
+    List<FoodEntry> known, {
+    required bool hasPhoto,
+  }) {
     final buffer = StringBuffer(
-      'Estimate the nutrition for the meal in this photo. Identify each '
-      'component and estimate its weight in grams, using plates, cutlery or '
-      'hands for scale. Include likely cooking oil and sauces. For each item '
-      'give a quantity in a natural unit (unit_label) plus its grams, kcal and '
-      'macros for that quantity. If the user note gives weights or '
-      'ingredients, trust it over the photo. Totals are the sum of the items.',
+      hasPhoto
+          ? 'Estimate the nutrition for the meal in this photo. Identify each '
+                'component and estimate its weight in grams, using plates, '
+                'cutlery or hands for scale. Include likely cooking oil and '
+                'sauces. '
+          : 'Estimate the nutrition for the meal described in the user note '
+                '(there is no photo). Identify each component and estimate '
+                'its weight in grams from the description; include likely '
+                'cooking oil and sauces unless the note rules them out. ',
+    );
+    buffer.write(
+      'For each item give a quantity in a natural unit (unit_label) plus its '
+      'grams, kcal and macros for that quantity. If the user note gives '
+      'weights or ingredients, trust it${hasPhoto ? ' over the photo' : ''}. '
+      'Totals are the sum of the items.',
     );
     if (currentItems != null && currentItems.isNotEmpty) {
       buffer.write(
@@ -132,7 +142,7 @@ class MacroEstimator {
       buffer.write(
         '\nKnown foods (user-verified values per portion):\n'
         '${known.map(_foodLine).join('\n')}\n'
-        'Prefer these values when the photo shows the same food, and still '
+        'Prefer these values when the meal has the same food, and still '
         'report any new foods you see.\n',
       );
     }
@@ -148,10 +158,13 @@ class MacroEstimator {
       '${fmt(f.kcal)} kcal, P ${fmt(f.proteinG)} / C ${fmt(f.carbsG)} / '
       'F ${fmt(f.fatG)}';
 
+  /// [jpegBytes] is null for a text-only meal: no image block is sent and the
+  /// prompt asks for an estimate from the note alone.
+  ///
   /// [currentItems] are the user's edited items, sent as context on
   /// "Re-analyze with a note".
   Future<Meal> estimate(
-    Uint8List jpegBytes, {
+    Uint8List? jpegBytes, {
     String? note,
     List<MealItem>? currentItems,
   }) async {
@@ -165,15 +178,24 @@ class MacroEstimator {
         {
           'role': 'user',
           'content': [
-            {
-              'type': 'image',
-              'source': {
-                'type': 'base64',
-                'media_type': 'image/jpeg',
-                'data': base64Encode(jpegBytes),
+            if (jpegBytes != null)
+              {
+                'type': 'image',
+                'source': {
+                  'type': 'base64',
+                  'media_type': 'image/jpeg',
+                  'data': base64Encode(jpegBytes),
+                },
               },
+            {
+              'type': 'text',
+              'text': _prompt(
+                note,
+                currentItems,
+                known,
+                hasPhoto: jpegBytes != null,
+              ),
             },
-            {'type': 'text', 'text': _prompt(note, currentItems, known)},
           ],
         },
       ],

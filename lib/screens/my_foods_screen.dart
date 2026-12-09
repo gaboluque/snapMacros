@@ -7,7 +7,8 @@ import '../providers.dart';
 import '../services/food_store.dart';
 
 /// Remembered foods; edits here mark an entry corrected so it is always sent
-/// to Claude as user-verified.
+/// to Claude as user-verified. Body of the Home "My foods" tab: the Scaffold
+/// and app bar belong to Home.
 class MyFoodsScreen extends ConsumerStatefulWidget {
   const MyFoodsScreen({super.key});
 
@@ -64,48 +65,45 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
   @override
   Widget build(BuildContext context) {
     final foods = _foods;
-    return Scaffold(
-      appBar: AppBar(title: const Text('My foods')),
-      body: foods == null
-          ? const SizedBox.shrink()
-          : foods.isEmpty
-          ? const Center(
-              child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
-                  'No foods yet. Foods you log are remembered here.',
-                  key: Key('my-foods-empty'),
-                  textAlign: TextAlign.center,
-                ),
+    return foods == null
+        ? const SizedBox.shrink()
+        : foods.isEmpty
+        ? const Center(
+            child: Padding(
+              padding: EdgeInsets.all(24),
+              child: Text(
+                'No foods yet. Foods you log are remembered here.',
+                key: Key('my-foods-empty'),
+                textAlign: TextAlign.center,
               ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                for (final f in foods)
-                  Card(
-                    child: ListTile(
-                      key: Key('food-${f.name}'),
-                      title: Text(f.name),
-                      subtitle: Text(
-                        '1 ${f.unitLabel} = ${fmt(f.gramsPerPortion)} g, '
-                        '${fmt(f.kcal)} kcal',
-                      ),
-                      leading: f.corrected
-                          ? const Icon(Icons.verified_outlined)
-                          : null,
-                      trailing: IconButton(
-                        key: Key('food-delete-${f.name}'),
-                        tooltip: 'Delete',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _delete(f),
-                      ),
-                      onTap: () => _edit(f),
-                    ),
-                  ),
-              ],
             ),
-    );
+          )
+        : ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final f in foods)
+                Card(
+                  child: ListTile(
+                    key: Key('food-${f.name}'),
+                    title: Text(f.name),
+                    subtitle: Text(
+                      '1 ${f.unitLabel} = ${fmt(f.gramsPerPortion)} g, '
+                      '${fmt(f.kcal)} kcal',
+                    ),
+                    leading: f.corrected
+                        ? const Icon(Icons.verified_outlined)
+                        : null,
+                    trailing: IconButton(
+                      key: Key('food-delete-${f.name}'),
+                      tooltip: 'Delete',
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => _delete(f),
+                    ),
+                    onTap: () => _edit(f),
+                  ),
+                ),
+            ],
+          );
   }
 }
 

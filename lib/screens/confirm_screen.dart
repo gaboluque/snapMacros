@@ -15,17 +15,18 @@ import '../widgets/note_input.dart';
 /// Review, edit and save a meal. Nothing is written until Save.
 ///
 /// [photo] is the prepared JPEG (or the stored thumbnail when [editing] a
-/// saved meal, where Save overwrites the same record).
+/// saved meal, where Save overwrites the same record). Null or empty means
+/// a text-only meal: no photo header and nothing to re-send.
 class ConfirmScreen extends ConsumerStatefulWidget {
   const ConfirmScreen({
     super.key,
     required this.draft,
-    required this.photo,
+    this.photo,
     this.thumbnail,
     this.editing = false,
   });
   final Meal draft;
-  final Uint8List photo;
+  final Uint8List? photo;
   final Uint8List? thumbnail;
   final bool editing;
 
@@ -36,6 +37,12 @@ class ConfirmScreen extends ConsumerStatefulWidget {
 class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   static const _step = 0.25;
   static const _gramStep = 5.0;
+
+  /// Null when there is no photo to show or re-send.
+  Uint8List? get _photo {
+    final p = widget.photo;
+    return p == null || p.isEmpty ? null : p;
+  }
 
   late Meal _meal;
   late List<double>
@@ -148,7 +155,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     try {
       final result = await ref
           .read(macroEstimatorProvider)
-          .estimate(widget.photo, note: note, currentItems: _meal.items);
+          .estimate(_photo, note: note, currentItems: _meal.items);
       if (!mounted) return;
       setState(
         () => _adopt(
@@ -417,23 +424,42 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
+    final title = Text(widget.editing ? 'Edit meal' : 'Confirm meal');
+    final photo = _photo;
+    if (photo == null) {
+      return SliverMainAxisGroup(
+        slivers: [
+          SliverAppBar(pinned: true, title: title),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Text(
+                _meal.name,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
     return SliverAppBar(
       pinned: true,
       expandedHeight: 160,
-      title: Text(widget.editing ? 'Edit meal' : 'Confirm meal'),
+      title: title,
       flexibleSpace: FlexibleSpaceBar(
         collapseMode: CollapseMode.pin,
         background: Stack(
           fit: StackFit.expand,
           children: [
             ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
-            if (widget.photo.isNotEmpty)
-              Image.memory(
-                widget.photo,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                errorBuilder: (_, _, _) => const SizedBox.shrink(),
-              ),
+            Image.memory(
+              photo,
+              fit: BoxFit.cover,
+              gaplessPlayback: true,
+              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+            ),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
