@@ -15,6 +15,7 @@ import 'services/macro_estimator.dart';
 import 'services/meal_repository.dart';
 import 'services/photo_source.dart';
 import 'services/secure_store.dart';
+import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -59,7 +60,8 @@ class SnapMacrosApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Snap Macros',
-    theme: ThemeData(colorSchemeSeed: Colors.green, useMaterial3: true),
+    theme: buildTheme(Brightness.light),
+    darkTheme: buildTheme(Brightness.dark),
     home: const HomeScreen(),
   );
 }

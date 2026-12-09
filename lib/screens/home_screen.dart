@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -10,6 +11,8 @@ import '../providers.dart';
 import '../services/health_writer.dart';
 import '../services/meal_repository.dart';
 import '../services/photo_source.dart';
+import '../theme.dart';
+import '../widgets/macro_widgets.dart';
 import 'analyze_screen.dart';
 import 'confirm_screen.dart';
 import 'settings_screen.dart';
@@ -21,10 +24,25 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
+const _undoWindow = Duration(seconds: 4);
+
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<Meal> _meals = const [];
   HealthStatus _status = HealthStatus.ready;
   bool _loaded = false;
+  int? _goal;
+
+  /// Swiped away but not yet deleted: the undo window is still open.
+  final _pending = <String>{};
+  final _openWindows = <String, VoidCallback>{};
+
+  @override
+  void dispose() {
+    for (final end in _openWindows.values.toList()) {
+      end();
+    }
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -35,9 +53,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _load() async {
     final meals = await ref.read(mealRepositoryProvider).forDay(DateTime.now());
     final status = await ref.read(healthWriterProvider).status();
+    final goal = await ref.read(appConfigProvider).dailyGoalKcal();
     if (!mounted) return;
     setState(() {
-      _meals = meals;
+      _meals = [
+        for (final m in meals)
+          if (!_pending.contains(m.id)) m,
+      ];
+      _goal = goal;
       _status = status;
       _loaded = true;
     });
@@ -112,184 +135,436 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     await _load();
   }
 
-  Future<void> _delete(Meal meal) async {
+  /// Swipe-to-delete: the meal leaves the list at once, the real delete (which
+  /// also removes it from Health Connect) runs when the undo window ends. Our
+  /// own timer ends the window, so it does not depend on the snackbar's.
+  void _swipeDelete(Meal meal) {
     final messenger = ScaffoldMessenger.of(context);
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (_) => AlertDialog(
-        title: const Text('Delete this meal?'),
-        content: const Text('It is also removed from Health Connect.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+    final repo = ref.read(mealRepositoryProvider);
+    setState(() {
+      _pending.add(meal.id);
+      _meals = [
+        for (final m in _meals)
+          if (m.id != meal.id) m,
+      ];
+    });
+
+    var settled = false;
+    Future<void> commit() async {
+      if (settled) return;
+      settled = true;
+      try {
+        await repo.delete(meal.id);
+      } on DeleteFailedException {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text('Could not remove it from Health Connect. Kept.'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
+        );
+      } finally {
+        _pending.remove(meal.id);
+      }
+      if (mounted) await _load();
+    }
+
+    // Hiding an earlier snackbar closes it, which commits its delete.
+    messenger.hideCurrentSnackBar();
+    final controller = messenger.showSnackBar(
+      SnackBar(
+        content: Text('Deleted "${meal.name}"'),
+        duration: _undoWindow,
+        action: SnackBarAction(label: 'Undo', onPressed: () {}),
+      ),
+      // The swipe is already the motion; Undo must be tappable at once.
+      snackBarAnimationStyle: AnimationStyle.noAnimation,
+    );
+    final timer = Timer(_undoWindow, () {
+      commit();
+      controller.close();
+    });
+    // Leaving the screen ends the window early: the delete must not be lost.
+    _openWindows[meal.id] = () {
+      timer.cancel();
+      commit();
+    };
+    controller.closed.then((reason) async {
+      timer.cancel();
+      _openWindows.remove(meal.id);
+      if (reason == SnackBarClosedReason.action) {
+        settled = true;
+        _pending.remove(meal.id);
+        if (mounted) await _load();
+      } else {
+        await commit();
+      }
+    });
+  }
+
+  Widget _banner() {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      key: const Key('hc-banner'),
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        child: Row(
+          children: [
+            Icon(
+              Icons.health_and_safety_outlined,
+              color: scheme.onSecondaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                _status == HealthStatus.notInstalled
+                    ? 'Health Connect is not installed'
+                    : 'Allow nutrition access in Health Connect',
+                style: TextStyle(color: scheme.onSecondaryContainer),
+              ),
+            ),
+            FilledButton.tonal(
+              key: const Key('hc-fix-button'),
+              style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
+              onPressed: _fixHealth,
+              child: const Text('Fix'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _macroStat(String label, String key, double grams, Color color) =>
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                MacroDot(color),
+                const SizedBox(width: 6),
+                Text(label, style: Theme.of(context).textTheme.labelMedium),
+              ],
+            ),
+            Text(
+              '${fmt(grams)} g',
+              key: Key(key),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+          ],
+        ),
+      );
+
+  Widget _totals() {
+    double sum(double Function(Meal) f) => _meals.fold(0.0, (a, m) => a + f(m));
+    final theme = Theme.of(context);
+    final kcal = sum((m) => m.kcal);
+    final protein = sum((m) => m.proteinG);
+    final carbs = sum((m) => m.carbsG);
+    final fat = sum((m) => m.fatG);
+    final goal = _goal;
+    final over = goal != null && kcal > goal;
+    final kcalText = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          fmt(kcal),
+          key: const Key('daily-total-kcal'),
+          style: theme.textTheme.headlineMedium,
+        ),
+        Text('kcal', style: theme.textTheme.labelMedium),
+      ],
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          children: [
+            if (goal != null && goal > 0) ...[
+              SizedBox(
+                width: 168,
+                height: 168,
+                child: TweenAnimationBuilder<double>(
+                  key: const Key('calorie-ring'),
+                  tween: Tween(end: (kcal / goal).clamp(0.0, 1.0)),
+                  duration: const Duration(milliseconds: 600),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, value, child) => Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox.expand(
+                        child: CircularProgressIndicator(
+                          value: value,
+                          strokeWidth: 14,
+                          strokeCap: StrokeCap.round,
+                          backgroundColor:
+                              theme.colorScheme.surfaceContainerHighest,
+                          color: over
+                              ? theme.colorScheme.error
+                              : theme.colorScheme.primary,
+                        ),
+                      ),
+                      child!,
+                    ],
+                  ),
+                  child: kcalText,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                over
+                    ? '${fmt(kcal - goal)} kcal over'
+                    : '${fmt(goal - kcal)} kcal left',
+                key: const Key('goal-remaining'),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: over ? theme.colorScheme.error : null,
+                ),
+              ),
+            ] else
+              kcalText,
+            const SizedBox(height: 16),
+            MacroBar(proteinG: protein, carbsG: carbs, fatG: fat),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                _macroStat(
+                  'Protein',
+                  'daily-total-protein',
+                  protein,
+                  MacroColors.protein,
+                ),
+                _macroStat(
+                  'Carbs',
+                  'daily-total-carbs',
+                  carbs,
+                  MacroColors.carbs,
+                ),
+                _macroStat('Fat', 'daily-total-fat', fat, MacroColors.fat),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _thumb(Meal m) {
+    final scheme = Theme.of(context).colorScheme;
+    final path = m.thumbnailPath;
+    final placeholder = ColoredBox(
+      color: scheme.surfaceContainerHighest,
+      child: Icon(Icons.restaurant, color: scheme.onSurfaceVariant),
+    );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(
+        width: 64,
+        height: 64,
+        child: path != null && File(path).existsSync()
+            ? Image.file(
+                File(path),
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => placeholder,
+              )
+            : placeholder,
+      ),
+    );
+  }
+
+  String _typeLabel(MealType t) =>
+      t.name[0].toUpperCase() + t.name.substring(1);
+
+  Widget _macroDot(Color c, double g, String letter) => Padding(
+    padding: const EdgeInsets.only(right: 10),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MacroDot(c),
+        const SizedBox(width: 4),
+        Text('${fmt(g)}$letter', style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+
+  Widget _tile(Meal m) {
+    final theme = Theme.of(context);
+    final time = MaterialLocalizations.of(
+      context,
+    ).formatTimeOfDay(TimeOfDay.fromDateTime(m.time));
+    return Dismissible(
+      key: Key('meal-${m.id}'),
+      direction: DismissDirection.endToStart,
+      resizeDuration: const Duration(milliseconds: 120),
+      onDismissed: (_) => _swipeDelete(m),
+      background: Container(
+        decoration: BoxDecoration(
+          color: theme.colorScheme.errorContainer,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 24),
+        child: Icon(
+          Icons.delete_outline,
+          color: theme.colorScheme.onErrorContainer,
+        ),
+      ),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => _openMeal(m),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    _thumb(m),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            m.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.titleMedium,
+                          ),
+                          Text(
+                            '${_typeLabel(m.type)} · $time',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 4),
+                          Row(
+                            children: [
+                              _macroDot(MacroColors.protein, m.proteinG, 'P'),
+                              _macroDot(MacroColors.carbs, m.carbsG, 'C'),
+                              _macroDot(MacroColors.fat, m.fatG, 'F'),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      '${fmt(m.kcal)} kcal',
+                      key: Key('meal-kcal-${m.id}'),
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ],
+                ),
+                if (!m.synced)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      key: Key('not-synced-${m.id}'),
+                      children: [
+                        const Icon(
+                          Icons.sync_problem,
+                          size: 18,
+                          color: MacroColors.warning,
+                        ),
+                        const SizedBox(width: 6),
+                        const Text(
+                          'Not synced',
+                          style: TextStyle(color: MacroColors.warning),
+                        ),
+                        const Spacer(),
+                        TextButton(
+                          key: Key('retry-${m.id}'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: MacroColors.warning,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          onPressed: () => _retry(m),
+                          child: const Text('Retry'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _empty() => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 32),
+    child: Column(
+      children: [
+        Icon(
+          Icons.restaurant_menu,
+          size: 56,
+          color: Theme.of(context).colorScheme.outline,
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'No meals logged today. Snap one!',
+          key: Key('empty-history'),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final date = MaterialLocalizations.of(
+      context,
+    ).formatMediumDate(DateTime.now());
+    return Scaffold(
+      appBar: AppBar(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Today'),
+            Text(date, style: Theme.of(context).textTheme.bodySmall),
+          ],
+        ),
+        actions: [
+          IconButton(
+            key: const Key('open-settings'),
+            icon: const Icon(Icons.settings_outlined),
+            tooltip: 'Settings',
+            onPressed: _openSettings,
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+        children: [
+          if (_status != HealthStatus.ready) ...[
+            _banner(),
+            const SizedBox(height: 12),
+          ],
+          _totals(),
+          const SizedBox(height: 12),
+          if (_loaded && _meals.isEmpty) _empty(),
+          for (final m in _meals) ...[_tile(m), const SizedBox(height: 8)],
+        ],
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          FloatingActionButton(
+            key: const Key('capture-gallery'),
+            heroTag: 'gallery',
+            tooltip: 'Choose from gallery',
+            onPressed: () => _capture((s) => s.fromGallery()),
+            child: const Icon(Icons.photo_library_outlined),
+          ),
+          const SizedBox(width: 12),
+          FloatingActionButton.extended(
+            key: const Key('capture-camera'),
+            heroTag: 'camera',
+            icon: const Icon(Icons.photo_camera),
+            label: const Text('Snap meal'),
+            onPressed: () => _capture((s) => s.fromCamera()),
           ),
         ],
       ),
     );
-    if (ok != true) return;
-    try {
-      await ref.read(mealRepositoryProvider).delete(meal.id);
-    } on DeleteFailedException {
-      messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Could not remove it from Health Connect. Kept.'),
-        ),
-      );
-    }
-    await _load();
   }
-
-  Widget _banner() => Card(
-    key: const Key('hc-banner'),
-    color: Theme.of(context).colorScheme.errorContainer,
-    child: ListTile(
-      title: Text(
-        _status == HealthStatus.notInstalled
-            ? 'Health Connect is not installed'
-            : 'Allow nutrition access in Health Connect',
-      ),
-      trailing: FilledButton(
-        key: const Key('hc-fix-button'),
-        onPressed: _fixHealth,
-        child: const Text('Fix'),
-      ),
-    ),
-  );
-
-  Widget _totals() {
-    double sum(double Function(Meal) f) => _meals.fold(0.0, (a, m) => a + f(m));
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            Text(
-              '${fmt(sum((m) => m.kcal))} kcal',
-              key: const Key('daily-total-kcal'),
-              style: Theme.of(context).textTheme.titleLarge,
-            ),
-            Text(
-              '${fmt(sum((m) => m.proteinG))} g P',
-              key: const Key('daily-total-protein'),
-            ),
-            Text(
-              '${fmt(sum((m) => m.carbsG))} g C',
-              key: const Key('daily-total-carbs'),
-            ),
-            Text(
-              '${fmt(sum((m) => m.fatG))} g F',
-              key: const Key('daily-total-fat'),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _tile(Meal m) => ListTile(
-    key: Key('meal-${m.id}'),
-    title: Text(m.name),
-    subtitle: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '${m.type.name} · '
-          '${MaterialLocalizations.of(context).formatTimeOfDay(TimeOfDay.fromDateTime(m.time))}'
-          ' · ${fmt(m.proteinG)}P ${fmt(m.carbsG)}C ${fmt(m.fatG)}F',
-        ),
-        if (!m.synced)
-          Row(
-            children: [
-              Chip(
-                key: Key('not-synced-${m.id}'),
-                label: const Text('Not synced'),
-                visualDensity: VisualDensity.compact,
-              ),
-              TextButton(
-                key: Key('retry-${m.id}'),
-                onPressed: () => _retry(m),
-                child: const Text('Retry'),
-              ),
-            ],
-          ),
-      ],
-    ),
-    trailing: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text('${fmt(m.kcal)} kcal', key: Key('meal-kcal-${m.id}')),
-        IconButton(
-          key: Key('delete-${m.id}'),
-          icon: const Icon(Icons.delete_outline),
-          tooltip: 'Delete meal',
-          onPressed: () => _delete(m),
-        ),
-      ],
-    ),
-    onTap: () => _openMeal(m),
-  );
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Today'),
-      actions: [
-        IconButton(
-          key: const Key('open-settings'),
-          icon: const Icon(Icons.settings),
-          tooltip: 'Settings',
-          onPressed: _openSettings,
-        ),
-      ],
-    ),
-    body: ListView(
-      children: [
-        if (_status != HealthStatus.ready) _banner(),
-        _totals(),
-        if (_loaded && _meals.isEmpty)
-          const Padding(
-            padding: EdgeInsets.all(32),
-            child: Center(
-              child: Text(
-                'No meals logged today. Snap one!',
-                key: Key('empty-history'),
-              ),
-            ),
-          ),
-        for (final m in _meals) _tile(m),
-      ],
-    ),
-    bottomNavigationBar: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            Expanded(
-              child: FilledButton.icon(
-                key: const Key('capture-camera'),
-                icon: const Icon(Icons.photo_camera),
-                label: const Text('Camera'),
-                onPressed: () => _capture((s) => s.fromCamera()),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: OutlinedButton.icon(
-                key: const Key('capture-gallery'),
-                icon: const Icon(Icons.photo_library),
-                label: const Text('Gallery'),
-                onPressed: () => _capture((s) => s.fromGallery()),
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
 }

@@ -131,8 +131,93 @@ void main() {
       expect(h.repo.added, isEmpty);
       expect(find.byKey(const Key('meal-a')), findsOneWidget);
     });
+  });
 
-    testWidgets('a failed delete keeps the meal and shows an error', (
+  group('daily goal ring', () {
+    testWidgets('without a goal there is no ring, totals still show', (
+      tester,
+    ) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a'));
+      await h.pump(tester, const HomeScreen());
+      expect(find.byKey(const Key('calorie-ring')), findsNothing);
+      expect(textOf(tester, 'daily-total-kcal'), contains('365'));
+    });
+
+    testWidgets('with a goal the ring shows progress and remaining', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setDailyGoalKcal(2000);
+      h.repo.meals.add(meal(id: 'a'));
+      await h.pump(tester, const HomeScreen());
+      expect(find.byKey(const Key('calorie-ring')), findsOneWidget);
+      expect(textOf(tester, 'goal-remaining'), contains('1635'));
+      expect(textOf(tester, 'daily-total-kcal'), contains('365'));
+    });
+
+    testWidgets('over the goal says so instead of a negative number', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setDailyGoalKcal(300);
+      h.repo.meals.add(meal(id: 'a'));
+      await h.pump(tester, const HomeScreen());
+      expect(textOf(tester, 'goal-remaining'), isNot(contains('-')));
+      expect(textOf(tester, 'goal-remaining'), contains('over'));
+    });
+  });
+
+  group('swipe to delete', () {
+    Future<void> swipe(WidgetTester tester) async {
+      await tester.fling(
+        find.byKey(const Key('meal-a')),
+        const Offset(-800, 0),
+        2000,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
+
+    testWidgets('hides the meal and offers Undo, no dialog', (tester) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a', synced: true));
+      await h.pump(tester, const HomeScreen());
+      await swipe(tester);
+
+      expect(find.byKey(const Key('meal-a')), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('Undo'), findsOneWidget);
+      expect(h.repo.meals, hasLength(1)); // not deleted yet
+    });
+
+    testWidgets('Undo brings the meal back and never deletes it', (
+      tester,
+    ) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a', synced: true));
+      await h.pump(tester, const HomeScreen());
+      await swipe(tester);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+
+      expect(find.byKey(const Key('meal-a')), findsOneWidget);
+      expect(h.repo.meals, hasLength(1));
+    });
+
+    testWidgets('the delete runs once the undo window passes', (tester) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a', synced: true));
+      await h.pump(tester, const HomeScreen());
+      await swipe(tester);
+
+      await tester.pumpAndSettle(const Duration(seconds: 10));
+      expect(h.repo.meals, isEmpty);
+      expect(find.byKey(const Key('meal-a')), findsNothing);
+    });
+
+    testWidgets('a failed delete restores the meal and shows an error', (
       tester,
     ) async {
       await h.init();
@@ -140,12 +225,9 @@ void main() {
         ..meals.add(meal(id: 'a', synced: true))
         ..deleteFails = true;
       await h.pump(tester, const HomeScreen());
+      await swipe(tester);
 
-      await tester.tap(find.byKey(const Key('delete-a')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-
+      await tester.pumpAndSettle(const Duration(seconds: 10));
       expect(find.byKey(const Key('meal-a')), findsOneWidget);
       expect(find.textContaining('Kept'), findsOneWidget);
     });

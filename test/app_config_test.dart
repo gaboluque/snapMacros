@@ -36,4 +36,18 @@ void main() {
     await c.setModel(haikuModel);
     expect(await c.model(), 'claude-haiku-5-5');
   });
+  group('daily calorie goal', () {
+    test('is unset by default', () async {
+      expect(await (await config()).dailyGoalKcal(), isNull);
+    });
+
+    test('persists and can be cleared with null', () async {
+      final c = await config();
+      await c.setDailyGoalKcal(2200);
+      expect(await c.dailyGoalKcal(), 2200);
+      await c.setDailyGoalKcal(null);
+      expect(await c.dailyGoalKcal(), isNull);
+      expect(c.prefs.getKeys().any((k) => k.contains('goal')), false);
+    });
+  });
 }

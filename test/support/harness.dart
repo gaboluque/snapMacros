@@ -49,6 +49,12 @@ class Harness {
 
   /// Home first, then the confirm screen pushed on top, as the capture flow does.
   Future<void> pumpConfirm(WidgetTester tester, Meal draft) async {
+    // The confirm screen is laid out for a real phone, not the 800x600 default,
+    // and tall enough that the first items and their controls sit above the
+    // sticky Save bar.
+    tester.view.physicalSize = const Size(412, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await pump(tester, const HomeScreen());
     final nav = tester.state<NavigatorState>(find.byType(Navigator));
     nav.push(

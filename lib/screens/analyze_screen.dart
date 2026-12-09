@@ -33,7 +33,12 @@ class AnalyzeScreen extends ConsumerStatefulWidget {
   ConsumerState<AnalyzeScreen> createState() => _AnalyzeScreenState();
 }
 
-class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
+class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1100),
+  );
   String? _error;
   Uint8List? _prepared;
 
@@ -43,8 +48,15 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
     _run();
   }
 
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
   Future<void> _run() async {
     setState(() => _error = null);
+    _pulse.repeat(reverse: true);
     final prep = ref.read(imagePrepProvider);
     final estimator = ref.read(macroEstimatorProvider);
     try {
@@ -65,6 +77,7 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
         context,
       ).pop(AnalysisResult(draft: draft, photo: jpeg, thumbnail: thumbnail));
     } on EstimatorException catch (e) {
+      _pulse.stop(); // a looping animation would keep the tree from settling
       if (mounted) setState(() => _error = e.message);
     }
   }
@@ -72,38 +85,91 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen> {
   @override
   Widget build(BuildContext context) {
     final error = _error;
+    final theme = Theme.of(context);
+    const onPhoto = Colors.white;
     return Scaffold(
-      appBar: AppBar(title: const Text('Analyzing')),
-      body: Center(
-        child: error == null
-            ? const Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircularProgressIndicator(),
-                  SizedBox(height: 16),
-                  Text('Estimating…', key: Key('estimating')),
-                ],
-              )
-            : Padding(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          Image.memory(
+            widget.photo,
+            fit: BoxFit.cover,
+            gaplessPlayback: true,
+            errorBuilder: (_, _, _) => const ColoredBox(color: Colors.black),
+          ),
+          // Scrim keeps the text readable on any photo.
+          const ColoredBox(color: Color(0x99000000)),
+          SafeArea(
+            child: Center(
+              child: Padding(
                 padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(error, key: const Key('analyze-error')),
-                    const SizedBox(height: 16),
-                    FilledButton(
-                      key: const Key('analyze-retry'),
-                      onPressed: _run,
-                      child: const Text('Retry'),
-                    ),
-                    TextButton(
-                      key: const Key('analyze-cancel'),
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                  ],
-                ),
+                child: error == null
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const CircularProgressIndicator(color: onPhoto),
+                          const SizedBox(height: 24),
+                          FadeTransition(
+                            opacity: Tween(
+                              begin: 0.45,
+                              end: 1.0,
+                            ).animate(_pulse),
+                            child: Text(
+                              'Reading your meal…',
+                              key: const Key('estimating'),
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                color: onPhoto,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 24),
+                          TextButton(
+                            key: const Key('analyze-cancel'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: onPhoto,
+                            ),
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('Cancel'),
+                          ),
+                        ],
+                      )
+                    : Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.error_outline,
+                                color: theme.colorScheme.error,
+                                size: 32,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                error,
+                                key: const Key('analyze-error'),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 16),
+                              FilledButton(
+                                key: const Key('analyze-retry'),
+                                onPressed: _run,
+                                child: const Text('Retry'),
+                              ),
+                              TextButton(
+                                key: const Key('analyze-cancel'),
+                                onPressed: () => Navigator.of(context).pop(),
+                                child: const Text('Cancel'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
               ),
+            ),
+          ),
+        ],
       ),
     );
   }

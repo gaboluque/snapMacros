@@ -69,4 +69,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('API key invalid'), findsOneWidget);
   });
+  group('daily calorie goal', () {
+    testWidgets('saving a number stores the goal', (tester) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      await tester.ensureVisible(find.byKey(const Key('goal-field')));
+      await tester.enterText(find.byKey(const Key('goal-field')), '2100');
+      await tester.tap(find.byKey(const Key('goal-save')));
+      await tester.pumpAndSettle();
+      expect(await h.config.dailyGoalKcal(), 2100);
+    });
+
+    testWidgets('shows the stored goal and clearing the field removes it', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setDailyGoalKcal(1800);
+      await h.pump(tester, const SettingsScreen());
+      await tester.ensureVisible(find.byKey(const Key('goal-field')));
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('goal-field')))
+            .controller!
+            .text,
+        '1800',
+      );
+
+      await tester.enterText(find.byKey(const Key('goal-field')), '');
+      await tester.tap(find.byKey(const Key('goal-save')));
+      await tester.pumpAndSettle();
+      expect(await h.config.dailyGoalKcal(), isNull);
+    });
+  });
 }

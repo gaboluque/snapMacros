@@ -217,4 +217,33 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
   });
+  group('stepper', () {
+    testWidgets('+ adds a quarter portion without opening the slider', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-inc-0')));
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, 'item-kcal-0'), contains('250'));
+      expect(textOf(tester, 'total-kcal'), contains('415'));
+      expect(find.byKey(const Key('quantity-slider')), findsNothing);
+    });
+
+    testWidgets('- removes a quarter portion', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-dec-0')));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'item-kcal-0'), contains('150'));
+    });
+
+    testWidgets('- stops at the minimum step instead of reaching zero', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal(items: [rice(quantity: 0.25)]));
+      await tester.tap(find.byKey(const Key('item-dec-0')));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'item-kcal-0'), contains('50'));
+    });
+  });
 }

@@ -24,6 +24,7 @@ class AppConfig {
   final String dartDefineApiKey;
 
   static const _modelKey = 'model';
+  static const _goalKey = 'daily_goal_kcal';
 
   /// Secure storage wins over the dart-define; blank counts as unset.
   Future<String?> apiKey() async {
@@ -44,4 +45,14 @@ class AppConfig {
 
   Future<String> model() async => prefs.getString(_modelKey) ?? defaultModel;
   Future<void> setModel(String model) => prefs.setString(_modelKey, model);
+
+  /// Optional daily calorie goal; absent means "just show totals".
+  Future<int?> dailyGoalKcal() async => prefs.getInt(_goalKey);
+  Future<void> setDailyGoalKcal(int? kcal) async {
+    if (kcal == null) {
+      await prefs.remove(_goalKey);
+    } else {
+      await prefs.setInt(_goalKey, kcal);
+    }
+  }
 }

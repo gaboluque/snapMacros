@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -15,6 +16,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _keyController = TextEditingController();
+  final _goalController = TextEditingController();
+  bool _showKey = false;
+  bool _goalLoaded = false;
   bool _hasKey = false;
   String _model = defaultModel;
   HealthStatus? _status;
@@ -30,6 +34,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void dispose() {
     _keyController.dispose();
+    _goalController.dispose();
     super.dispose();
   }
 
@@ -38,7 +43,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final hasKey = await config.apiKey() != null;
     final model = await config.model();
     final status = await ref.read(healthWriterProvider).status();
+    final goal = await config.dailyGoalKcal();
     if (!mounted) return;
+    // Prefill once; later reloads must not overwrite what the user is typing.
+    if (!_goalLoaded) {
+      _goalController.text = goal?.toString() ?? '';
+      _goalLoaded = true;
+    }
     setState(() {
       _hasKey = hasKey;
       _model = model;
@@ -50,6 +61,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await ref.read(appConfigProvider).setApiKey(_keyController.text);
     _keyController.clear();
     await _load();
+  }
+
+  /// Empty clears the goal; anything else must be a whole number above zero.
+  Future<void> _saveGoal() async {
+    final text = _goalController.text.trim();
+    final messenger = ScaffoldMessenger.of(context);
+    final config = ref.read(appConfigProvider);
+    if (text.isEmpty) {
+      await config.setDailyGoalKcal(null);
+      messenger.showSnackBar(const SnackBar(content: Text('Goal removed')));
+      return;
+    }
+    final kcal = int.tryParse(text);
+    if (kcal == null || kcal <= 0) {
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Enter a whole number above 0')),
+      );
+      return;
+    }
+    await config.setDailyGoalKcal(kcal);
+    messenger.showSnackBar(const SnackBar(content: Text('Goal saved')));
   }
 
   Future<void> _setModel(String model) async {
@@ -87,17 +119,80 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     HealthStatus.permissionDenied => 'Nutrition permission is missing',
   };
 
-  Widget _modelTile(String model) => ListTile(
-    key: Key('model-$model'),
-    dense: true,
-    title: Text(model),
-    trailing: _model == model ? const Icon(Icons.check) : null,
-    onTap: () => _setModel(model),
+  Widget _section(String title, List<Widget> children) => Padding(
+    padding: const EdgeInsets.only(bottom: 24),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8, left: 4),
+          child: Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall?.copyWith(
+              color: Theme.of(context).colorScheme.primary,
+            ),
+          ),
+        ),
+        ...children,
+      ],
+    ),
   );
+
+  Widget _modelTile(String model, String hint) {
+    final selected = _model == model;
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      key: Key('model-$model'),
+      color: selected ? scheme.primaryContainer : null,
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        title: Text(model),
+        subtitle: Text(hint),
+        trailing: Icon(
+          selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
+          color: selected ? scheme.primary : scheme.outline,
+        ),
+        onTap: () => _setModel(model),
+      ),
+    );
+  }
+
+  Widget _statusRow() {
+    final scheme = Theme.of(context).colorScheme;
+    final ready = _status == HealthStatus.ready;
+    final checking = _status == null;
+    return Card(
+      color: ready || checking
+          ? scheme.surfaceContainerLow
+          : scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          children: [
+            Icon(
+              ready ? Icons.check_circle : Icons.info_outline,
+              color: ready ? scheme.primary : scheme.onSecondaryContainer,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(_statusLabel(_status), key: const Key('hc-status')),
+            ),
+            if (_status != null && !ready)
+              FilledButton.tonal(
+                key: const Key('hc-fix-button'),
+                style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
+                onPressed: _fix,
+                child: const Text('Fix'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Settings')),
       body: SingleChildScrollView(
@@ -105,47 +200,104 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Anthropic API key', style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            TextField(
-              key: const Key('api-key-field'),
-              controller: _keyController,
-              obscureText: true,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: InputDecoration(
-                border: const OutlineInputBorder(),
-                hintText: _hasKey ? '•••••••• (saved)' : 'sk-ant-…',
+            _section('Account', [
+              TextField(
+                key: const Key('api-key-field'),
+                controller: _keyController,
+                obscureText: !_showKey,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Anthropic API key',
+                  hintText: _hasKey ? '•••••••• (saved)' : 'sk-ant-…',
+                  suffixIcon: IconButton(
+                    key: const Key('api-key-toggle'),
+                    tooltip: _showKey ? 'Hide key' : 'Show key',
+                    icon: Icon(
+                      _showKey ? Icons.visibility_off : Icons.visibility,
+                    ),
+                    onPressed: () => setState(() => _showKey = !_showKey),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              key: const Key('api-key-save'),
-              onPressed: _saveKey,
-              child: const Text('Save key'),
-            ),
-            const SizedBox(height: 16),
-            Text('Model', style: theme.textTheme.titleMedium),
-            _modelTile(defaultModel),
-            _modelTile(haikuModel),
-            const SizedBox(height: 16),
-            Text('Health Connect', style: theme.textTheme.titleMedium),
-            Text(_statusLabel(_status), key: const Key('hc-status')),
-            if (_status != null && _status != HealthStatus.ready)
-              OutlinedButton(
-                key: const Key('hc-fix-button'),
-                onPressed: _fix,
-                child: const Text('Fix Health Connect'),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  FilledButton(
+                    key: const Key('api-key-save'),
+                    onPressed: _saveKey,
+                    child: const Text('Save key'),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    key: const Key('test-connection-button'),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(64, 52),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16),
+                      ),
+                    ),
+                    onPressed: _test,
+                    child: const Text('Test connection'),
+                  ),
+                ],
               ),
-            const SizedBox(height: 16),
-            OutlinedButton(
-              key: const Key('test-connection-button'),
-              onPressed: _test,
-              child: const Text('Test connection'),
-            ),
-            if (_testOk)
-              const Text('Connection OK', key: Key('test-connection-ok')),
-            if (_testMessage != null) Text(_testMessage!),
+              if (_testOk)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.check_circle, size: 18, color: scheme.primary),
+                      const SizedBox(width: 6),
+                      const Text(
+                        'Connection OK',
+                        key: Key('test-connection-ok'),
+                      ),
+                    ],
+                  ),
+                ),
+              if (_testMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Icon(Icons.error_outline, size: 18, color: scheme.error),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          _testMessage!,
+                          style: TextStyle(color: scheme.error),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ]),
+            _section('Model', [
+              _modelTile(defaultModel, 'Most accurate, higher cost'),
+              const SizedBox(height: 8),
+              _modelTile(haikuModel, 'Faster and cheaper, less precise'),
+            ]),
+            _section('Health Connect', [_statusRow()]),
+            _section('Daily goal', [
+              TextField(
+                key: const Key('goal-field'),
+                controller: _goalController,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'Calories per day',
+                  hintText: 'Leave empty for no goal',
+                  suffixText: 'kcal',
+                ),
+              ),
+              const SizedBox(height: 12),
+              FilledButton(
+                key: const Key('goal-save'),
+                onPressed: _saveGoal,
+                child: const Text('Save goal'),
+              ),
+            ]),
           ],
         ),
       ),
