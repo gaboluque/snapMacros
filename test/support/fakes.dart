@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:snap_macros/models/meal.dart';
 import 'package:snap_macros/services/app_config.dart';
+import 'package:snap_macros/services/food_store.dart';
 import 'package:snap_macros/services/health_writer.dart';
 import 'package:snap_macros/services/macro_estimator.dart';
 import 'package:snap_macros/services/meal_repository.dart';
@@ -173,4 +174,72 @@ class FakeSecureStore implements SecureStore {
   Future<void> write(String key, String value) async => values[key] = value;
   @override
   Future<void> delete(String key) async => values.remove(key);
+}
+
+FoodEntry food({
+  String name = 'rice',
+  String unit = 'bowl',
+  double grams = 150,
+  double kcal = 200,
+  double protein = 4,
+  double carbs = 44,
+  double fat = 0.5,
+  bool corrected = false,
+  DateTime? lastUsed,
+}) => FoodEntry(
+  name: name,
+  unitLabel: unit,
+  gramsPerPortion: grams,
+  kcal: kcal,
+  proteinG: protein,
+  carbsG: carbs,
+  fatG: fat,
+  corrected: corrected,
+  lastUsed: lastUsed ?? DateTime(2026, 1, 1),
+);
+
+/// In-memory store. [promptFoods] returns every entry as is: the selection
+/// rule is covered against the real FoodStore.
+class FakeFoodStore implements FoodStore {
+  final entries = <FoodEntry>[];
+  final upserted = <List<MealItem>>[];
+
+  @override
+  Future<List<FoodEntry>> list() async => List.of(entries);
+
+  @override
+  Future<void> upsertItems(List<MealItem> items) async =>
+      upserted.add(List.of(items));
+
+  @override
+  Future<void> update(String key, FoodEntry edited) async {
+    final i = entries.indexWhere((e) => e.name == key);
+    final saved = FoodEntry(
+      name: edited.name,
+      unitLabel: edited.unitLabel,
+      gramsPerPortion: edited.gramsPerPortion,
+      kcal: edited.kcal,
+      proteinG: edited.proteinG,
+      carbsG: edited.carbsG,
+      fatG: edited.fatG,
+      lastUsed: edited.lastUsed,
+      corrected: true,
+    );
+    if (i < 0) {
+      entries.add(saved);
+    } else {
+      entries[i] = saved;
+    }
+  }
+
+  @override
+  Future<void> delete(String key) async =>
+      entries.removeWhere((e) => e.name == key);
+
+  @override
+  Future<List<FoodEntry>> promptFoods({int max = 40}) async =>
+      entries.take(max).toList();
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

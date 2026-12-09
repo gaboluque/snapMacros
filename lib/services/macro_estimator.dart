@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
 import '../models/meal.dart';
+import 'food_store.dart';
 
 enum EstimatorError { busy, invalidKey, badResponse, timeout, network, server }
 
@@ -34,7 +35,11 @@ class MacroEstimator {
     this.delay = _defaultDelay,
     this.timeout = const Duration(seconds: 30),
     this.onUsage = _ignoreUsage,
+    this.foods,
   });
+
+  /// Source of the "Known foods" prompt block; null or empty omits it.
+  final FoodStore? foods;
 
   final http.Client client;
   final Future<String?> Function() apiKey;

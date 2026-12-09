@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'services/app_config.dart';
+import 'services/food_store.dart';
 import 'services/health_writer.dart';
 import 'services/image_prep.dart';
 import 'services/macro_estimator.dart';
@@ -30,4 +31,7 @@ final imagePrepProvider = Provider<ImagePrep>(
 );
 final speechInputProvider = Provider<SpeechInput>(
   (ref) => throw UnimplementedError('speechInputProvider'),
+);
+final foodStoreProvider = Provider<FoodStore>(
+  (ref) => throw UnimplementedError('foodStoreProvider'),
 );

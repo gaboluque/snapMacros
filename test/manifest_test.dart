@@ -42,4 +42,66 @@ void main() {
     ).readAsStringSync();
     expect(kt, contains('class MainActivity : FlutterFragmentActivity()'));
   });
+
+  group('adaptive launcher icon', () {
+    String res(String path) {
+      final f = File('android/app/src/main/res/$path');
+      expect(f.existsSync(), true, reason: '$path must exist');
+      return f.readAsStringSync();
+    }
+
+    test('keeps the label and points the manifest at the launcher icon', () {
+      expect(manifest, contains('android:label="Snap Macros"'));
+      expect(manifest, contains('android:icon="@mipmap/ic_launcher"'));
+    });
+
+    test('is an adaptive icon with background, foreground and monochrome', () {
+      final icon = res('mipmap-anydpi-v26/ic_launcher.xml');
+      expect(icon, contains('<adaptive-icon'));
+      expect(
+        icon,
+        contains(
+          '<background android:drawable="@color/ic_launcher_background"',
+        ),
+      );
+      expect(
+        icon,
+        contains(
+          '<foreground android:drawable="@drawable/ic_launcher_foreground"',
+        ),
+      );
+      expect(
+        icon,
+        contains(
+          '<monochrome android:drawable="@drawable/ic_launcher_monochrome"',
+        ),
+      );
+    });
+
+    test('the foreground and monochrome layers are vector drawables', () {
+      for (final f in ['ic_launcher_foreground', 'ic_launcher_monochrome']) {
+        final xml = res('drawable/$f.xml');
+        expect(xml, contains('<vector'), reason: f);
+        expect(xml, contains('<path'), reason: f);
+      }
+    });
+
+    test('the background is the theme seed colour', () {
+      final colors = res('values/ic_launcher_background.xml');
+      expect(
+        colors,
+        matches(
+          RegExp(
+            r'<color name="ic_launcher_background">#(FF)?1F9D8A</color>',
+            caseSensitive: false,
+          ),
+        ),
+      );
+    });
+
+    test('adds no dependency for the icon', () {
+      final pubspec = File('pubspec.yaml').readAsStringSync();
+      expect(pubspec, isNot(contains('flutter_launcher_icons')));
+    });
+  });
 }

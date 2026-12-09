@@ -38,6 +38,7 @@ class Harness {
   FakeEstimator estimator = FakeEstimator();
   final photos = FakePhotoSource();
   final secure = FakeSecureStore();
+  final foods = FakeFoodStore();
   late AppConfig config;
 
   /// [apiKey] null means no key is configured anywhere.
@@ -60,6 +61,7 @@ class Harness {
           mealRepositoryProvider.overrideWithValue(repo),
           macroEstimatorProvider.overrideWithValue(estimator),
           photoSourceProvider.overrideWithValue(photos),
+          foodStoreProvider.overrideWithValue(foods),
           speechInputProvider.overrideWithValue(speech),
         ],
         child: MaterialApp(home: home),

@@ -40,6 +40,8 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   late List<double>
   _original; // Claude's quantity per item, for the slider range
   int? _editing;
+  // The expanded card edits this copy; totals only move on its Save.
+  MealItem? _draft;
   bool _grams = false;
   bool _busy = false;
 
@@ -56,13 +58,51 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     _editing = meal.confidence == Confidence.low && meal.items.isNotEmpty
         ? 0
         : null;
+    _draft = _editing == null ? null : meal.items[_editing!];
     _grams = false;
   }
 
-  void _setItem(int i, MealItem item) {
-    final items = List.of(_meal.items)..[i] = item;
-    setState(() => _meal = _meal.copyWith(items: items));
+  void _toggle(int i) => setState(() {
+    final open = _editing != i;
+    _editing = open ? i : null;
+    _draft = open ? _meal.items[i] : null;
+    _grams = false;
+  });
+
+  void _saveItem(int i) {
+    final items = List.of(_meal.items)..[i] = _draft!;
+    setState(() {
+      _meal = _meal.copyWith(items: items);
+      _editing = null;
+      _draft = null;
+      _grams = false;
+    });
   }
+
+  Future<void> _confirmDelete(int i) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove this item?'),
+        content: Text(_meal.items[i].food),
+        actions: [
+          TextButton(
+            key: const Key('delete-cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('delete-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) _deleteItem(i);
+  }
+
+  void _setDraft(MealItem item) => setState(() => _draft = item);
 
   void _deleteItem(int i) {
     final items = List.of(_meal.items)..removeAt(i);
@@ -72,6 +112,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       final e = _editing;
       if (e == i) {
         _editing = null;
+        _draft = null;
       } else if (e != null && e > i) {
         _editing = e - 1;
       }
@@ -149,14 +190,14 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
 
   static double _ceilToStep(double v) => (v / _step).ceil() * _step;
 
-  void _nudge(int i, double delta) {
-    final item = _meal.items[i];
+  void _nudge(double delta) {
+    final item = _draft!;
     // Never reach 0: removing an item is the delete button's job.
-    _setItem(i, item.withQuantity(math.max(_step, item.quantity + delta)));
+    _setDraft(item.withQuantity(math.max(_step, item.quantity + delta)));
   }
 
-  Widget _editor(int i) {
-    final item = _meal.items[i];
+  Widget _slider(int i) {
+    final item = _draft!;
     final perPortion = item.gramsPerPortion;
     final useGrams = _grams && perPortion > 0;
     final maxPortions = math.max(
@@ -179,7 +220,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
               ? '${fmt(current)} g'
               : '${fmt(current)} ${item.unitLabel}',
           onChanged: (v) =>
-              _setItem(i, useGrams ? item.withGrams(v) : item.withQuantity(v)),
+              _setDraft(useGrams ? item.withGrams(v) : item.withQuantity(v)),
         ),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -204,30 +245,104 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     );
   }
 
+  Widget _expanded(int i) {
+    final theme = Theme.of(context);
+    final item = _draft!;
+    return Column(
+      children: [
+        Row(
+          children: [
+            IconButton.filledTonal(
+              key: Key('item-dec-$i'),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.remove),
+              tooltip: 'Less',
+              onPressed: () => _nudge(-_step),
+            ),
+            const SizedBox(width: 6),
+            SizedBox(
+              width: 64,
+              child: _NumberField(
+                fieldKey: Key('item-qty-$i'),
+                value: item.quantity,
+                decimals: 2,
+                onValid: (v) => _setDraft(item.withQuantity(v)),
+              ),
+            ),
+            const SizedBox(width: 6),
+            IconButton.filledTonal(
+              key: Key('item-inc-$i'),
+              visualDensity: VisualDensity.compact,
+              icon: const Icon(Icons.add),
+              tooltip: 'More',
+              onPressed: () => _nudge(_step),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                item.unitLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            SizedBox(
+              width: 76,
+              child: _NumberField(
+                fieldKey: Key('item-grams-$i'),
+                value: item.grams,
+                decimals: 1,
+                suffix: 'g',
+                onValid: (v) => _setDraft(item.withGrams(v)),
+              ),
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+        _slider(i),
+        Row(
+          children: [
+            TextButton.icon(
+              key: Key('item-delete-$i'),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete'),
+              onPressed: () => _confirmDelete(i),
+            ),
+            const Spacer(),
+            FilledButton(
+              key: Key('item-save-$i'),
+              onPressed: () => _saveItem(i),
+              child: const Text('Save'),
+            ),
+            const SizedBox(width: 12),
+          ],
+        ),
+      ],
+    );
+  }
+
   Widget _itemCard(int i) {
     final theme = Theme.of(context);
     final item = _meal.items[i];
+    final open = _editing == i && _draft != null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Card(
         margin: EdgeInsets.zero,
-        color: _editing == i ? theme.colorScheme.secondaryContainer : null,
+        color: open ? theme.colorScheme.secondaryContainer : null,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 4, 0, 8),
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      key: Key('item-$i'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => setState(() {
-                        _editing = _editing == i ? null : i;
-                        _grams = false;
-                      }),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+              InkWell(
+                key: Key('item-$i'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: () => _toggle(i),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
+                  child: Row(
+                    children: [
+                      Expanded(
                         child: Text(
                           item.food,
                           maxLines: 1,
@@ -235,73 +350,22 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                           style: theme.textTheme.titleMedium,
                         ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${fmt(item.grams)} g',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${fmt(item.kcal)} kcal',
+                        key: Key('item-kcal-$i'),
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 8),
-                  Text(
-                    '${fmt(item.kcal)} kcal',
-                    key: Key('item-kcal-$i'),
-                    style: theme.textTheme.titleSmall,
-                  ),
-                  IconButton(
-                    key: Key('item-delete-$i'),
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.close),
-                    tooltip: 'Remove item',
-                    onPressed: () => _deleteItem(i),
-                  ),
-                ],
+                ),
               ),
-              Row(
-                children: [
-                  IconButton.filledTonal(
-                    key: Key('item-dec-$i'),
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.remove),
-                    tooltip: 'Less',
-                    onPressed: () => _nudge(i, -_step),
-                  ),
-                  const SizedBox(width: 6),
-                  SizedBox(
-                    width: 64,
-                    child: _NumberField(
-                      fieldKey: Key('item-qty-$i'),
-                      value: item.quantity,
-                      decimals: 2,
-                      onValid: (v) => _setItem(i, item.withQuantity(v)),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  IconButton.filledTonal(
-                    key: Key('item-inc-$i'),
-                    visualDensity: VisualDensity.compact,
-                    icon: const Icon(Icons.add),
-                    tooltip: 'More',
-                    onPressed: () => _nudge(i, _step),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      item.unitLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall,
-                    ),
-                  ),
-                  SizedBox(
-                    width: 76,
-                    child: _NumberField(
-                      fieldKey: Key('item-grams-$i'),
-                      value: item.grams,
-                      decimals: 1,
-                      suffix: 'g',
-                      onValid: (v) => _setItem(i, item.withGrams(v)),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                ],
-              ),
-              if (_editing == i) _editor(i),
+              if (open) _expanded(i),
             ],
           ),
         ),

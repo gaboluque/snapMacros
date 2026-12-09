@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same as the app theme seed (lib/theme.dart _seed). -->
+    <color name="ic_launcher_background">#1F9D8A</color>
+</resources>
