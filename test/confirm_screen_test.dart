@@ -457,6 +457,72 @@ void main() {
     });
   });
 
+  group('robust save and delete meal', () {
+    testWidgets('a food memory failure does not leave Save stuck', (
+      tester,
+    ) async {
+      h.foods.upsertError = const FormatException('corrupt');
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('save-button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfirmScreen), findsNothing);
+      expect(h.repo.added, hasLength(1));
+    });
+
+    testWidgets('a saved meal has Delete meal in the menu, with confirm', (
+      tester,
+    ) async {
+      h.repo.meals.add(meal());
+      await h.pumpConfirm(tester, meal(), editing: true);
+      await tester.tap(find.byKey(const Key('meal-menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('discard-menu-item')), findsNothing);
+      await tester.tap(find.byKey(const Key('delete-meal-menu-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-cancel')));
+      await tester.pumpAndSettle();
+      expect(h.repo.meals, hasLength(1));
+
+      await tester.tap(find.byKey(const Key('meal-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-meal-menu-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(h.repo.meals, isEmpty);
+      expect(find.byType(ConfirmScreen), findsNothing);
+    });
+
+    testWidgets('a failed Health Connect delete keeps the meal and says so', (
+      tester,
+    ) async {
+      h.repo.meals.add(meal());
+      h.repo.deleteFails = true;
+      await h.pumpConfirm(tester, meal(), editing: true);
+      await tester.tap(find.byKey(const Key('meal-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-meal-menu-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(h.repo.meals, hasLength(1));
+      expect(find.textContaining('Kept'), findsOneWidget);
+    });
+
+    testWidgets('a new meal still offers Discard only', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('meal-menu')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('discard-menu-item')), findsOneWidget);
+      expect(find.byKey(const Key('delete-meal-menu-item')), findsNothing);
+    });
+
+    testWidgets('header icons sit on a scrim over the photo', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      expect(find.byKey(const Key('header-icon-scrim')), findsWidgets);
+    });
+  });
+
   group('save', () {
     testWidgets('stores the edited meal, snackbars and returns Home', (
       tester,

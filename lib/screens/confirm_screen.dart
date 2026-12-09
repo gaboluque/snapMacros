@@ -1,3 +1,4 @@
+import 'dart:developer' as developer;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -8,6 +9,7 @@ import '../format.dart';
 import '../models/meal.dart';
 import '../providers.dart';
 import '../services/macro_estimator.dart';
+import '../services/meal_repository.dart';
 import '../theme.dart';
 import '../widgets/macro_widgets.dart';
 import '../widgets/note_input.dart';
@@ -185,7 +187,12 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       final saved = widget.editing
           ? await repo.update(_meal)
           : await repo.add(_meal, thumbnailJpeg: widget.thumbnail);
-      await foods.upsertItems(_meal.items);
+      try {
+        await foods.upsertItems(_meal.items);
+      } on Exception catch (e) {
+        // The meal is already saved; the food memory is a convenience.
+        developer.log('Food memory update failed: ${e.runtimeType}');
+      }
       messenger.showSnackBar(
         SnackBar(
           content: Text(
@@ -244,8 +251,9 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
           onChanged: (v) =>
               _setDraft(useGrams ? item.withGrams(v) : item.withQuantity(v)),
         ),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: 8,
           children: [
             ChoiceChip(
               key: const Key('unit-portions'),
@@ -253,7 +261,6 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
               selected: !useGrams,
               onSelected: (_) => setState(() => _grams = false),
             ),
-            const SizedBox(width: 8),
             if (perPortion > 0)
               ChoiceChip(
                 key: const Key('unit-grams'),
@@ -272,57 +279,61 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final item = _draft!;
     return Column(
       children: [
-        Row(
-          children: [
-            IconButton.filledTonal(
-              key: Key('item-dec-$i'),
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.remove),
-              tooltip: 'Less',
-              onPressed: () => _nudge(-_step),
-            ),
-            const SizedBox(width: 6),
-            SizedBox(
-              width: 64,
-              child: _NumberField(
-                fieldKey: Key('item-qty-$i'),
-                value: item.quantity,
-                decimals: 2,
-                onValid: (v) => _setDraft(item.withQuantity(v)),
+        Padding(
+          padding: const EdgeInsets.only(right: Space.md),
+          // A Wrap, not a Row: at 320 dp or large text the fixed-width fields
+          // plus buttons do not fit on one line.
+          child: Wrap(
+            spacing: 6,
+            runSpacing: Space.sm,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              IconButton.filledTonal(
+                key: Key('item-dec-$i'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.remove),
+                tooltip: 'Less',
+                onPressed: () => _nudge(-_step),
               ),
-            ),
-            const SizedBox(width: 6),
-            IconButton.filledTonal(
-              key: Key('item-inc-$i'),
-              visualDensity: VisualDensity.compact,
-              icon: const Icon(Icons.add),
-              tooltip: 'More',
-              onPressed: () => _nudge(_step),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
+              SizedBox(
+                width: 64,
+                child: _NumberField(
+                  fieldKey: Key('item-qty-$i'),
+                  value: item.quantity,
+                  decimals: 2,
+                  onValid: (v) => _setDraft(item.withQuantity(v)),
+                ),
+              ),
+              IconButton.filledTonal(
+                key: Key('item-inc-$i'),
+                visualDensity: VisualDensity.compact,
+                icon: const Icon(Icons.add),
+                tooltip: 'More',
+                onPressed: () => _nudge(_step),
+              ),
+              Text(
                 item.unitLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall,
               ),
-            ),
-            SizedBox(
-              width: 76,
-              child: _NumberField(
-                fieldKey: Key('item-grams-$i'),
-                value: item.grams,
-                decimals: 1,
-                suffix: 'g',
-                onValid: (v) => _setDraft(item.withGrams(v)),
+              SizedBox(
+                width: 76,
+                child: _NumberField(
+                  fieldKey: Key('item-grams-$i'),
+                  value: item.grams,
+                  decimals: 1,
+                  suffix: 'g',
+                  onValid: (v) => _setDraft(item.withGrams(v)),
+                ),
               ),
-            ),
-            const SizedBox(width: 12),
-          ],
+            ],
+          ),
         ),
         _slider(i),
-        Row(
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             TextButton.icon(
               key: Key('item-delete-$i'),
@@ -330,13 +341,14 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
               label: const Text('Delete'),
               onPressed: () => _confirmDelete(i),
             ),
-            const Spacer(),
-            FilledButton(
-              key: Key('item-save-$i'),
-              onPressed: () => _saveItem(i),
-              child: const Text('Save'),
+            Padding(
+              padding: const EdgeInsets.only(right: Space.md),
+              child: FilledButton(
+                key: Key('item-save-$i'),
+                onPressed: () => _saveItem(i),
+                child: const Text('Save'),
+              ),
             ),
-            const SizedBox(width: 12),
           ],
         ),
       ],
@@ -453,22 +465,86 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     ),
   );
 
-  Widget _menu() => PopupMenuButton<void>(
+  /// [onPhoto]: the icon sits over the photo, so it gets a dark circle and a
+  /// white glyph (the default dark icon vanishes on a dark photo).
+  Widget _menu({bool onPhoto = false}) => PopupMenuButton<void>(
     key: const Key('meal-menu'),
     enabled: !_busy,
     tooltip: 'More',
+    icon: onPhoto
+        ? const DecoratedBox(
+            key: Key('header-icon-scrim'),
+            decoration: BoxDecoration(
+              color: Color(0x66000000),
+              shape: BoxShape.circle,
+            ),
+            child: Padding(
+              padding: EdgeInsets.all(Space.sm),
+              child: Icon(Icons.more_vert, color: Colors.white),
+            ),
+          )
+        : null,
     itemBuilder: (_) => [
-      PopupMenuItem<void>(
-        key: const Key('discard-menu-item'),
-        onTap: _confirmDiscard,
-        child: const ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: Icon(Icons.delete_outline),
-          title: Text('Discard meal'),
+      // A saved meal is deleted (same repository path as the Home swipe); a
+      // new one has nothing stored, so it is only discarded.
+      if (widget.editing)
+        PopupMenuItem<void>(
+          key: const Key('delete-meal-menu-item'),
+          onTap: _confirmDeleteMeal,
+          child: const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.delete_outline),
+            title: Text('Delete meal'),
+          ),
+        )
+      else
+        PopupMenuItem<void>(
+          key: const Key('discard-menu-item'),
+          onTap: _confirmDiscard,
+          child: const ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(Icons.close),
+            title: Text('Discard meal'),
+          ),
         ),
-      ),
     ],
   );
+
+  Future<void> _confirmDeleteMeal() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this meal?'),
+        content: Text(_meal.name),
+        actions: [
+          TextButton(
+            key: const Key('delete-cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('delete-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final navigator = Navigator.of(context);
+    try {
+      await ref.read(mealRepositoryProvider).delete(_meal.id);
+    } on DeleteFailedException {
+      messenger.showSnackBar(
+        const SnackBar(
+          content: Text('Could not remove it from Health Connect. Kept.'),
+        ),
+      );
+      return;
+    }
+    navigator.pop();
+  }
 
   Future<void> _confirmDiscard() async {
     final ok = await showDialog<bool>(
@@ -529,7 +605,13 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     return SliverAppBar(
       pinned: true,
       expandedHeight: expanded,
-      actions: [_menu()],
+      leading: const BackButton(
+        style: ButtonStyle(
+          backgroundColor: WidgetStatePropertyAll(Color(0x66000000)),
+          foregroundColor: WidgetStatePropertyAll(Colors.white),
+        ),
+      ),
+      actions: [_menu(onPhoto: true)],
       // One name, in one place at a time: over the photo while expanded, as
       // the bar title once collapsed. Two overlapping labels was the bug.
       flexibleSpace: LayoutBuilder(
@@ -689,10 +771,10 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                           ],
                         ),
                         const SizedBox(height: Space.sm),
-                        Row(
+                        Wrap(
+                          spacing: Space.lg,
                           children: [
                             _secondary('fiber', 'Fiber', _meal.fiberG),
-                            const SizedBox(width: Space.lg),
                             _secondary('sugar', 'Sugar', _meal.sugarG),
                           ],
                         ),
