@@ -66,6 +66,7 @@ class SnapMacrosApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Snap Macros',
+    debugShowCheckedModeBanner: false,
     theme: buildTheme(Brightness.light),
     darkTheme: buildTheme(Brightness.dark),
     home: const HomeScreen(),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snap_macros/main.dart';
 import 'package:snap_macros/screens/settings_screen.dart';
 import 'package:snap_macros/services/app_config.dart';
 import 'package:snap_macros/services/health_writer.dart';
@@ -107,5 +108,83 @@ void main() {
     await h.pump(tester, const SettingsScreen());
     expect(find.byKey(const Key('my-foods-tile')), findsNothing);
     expect(find.text('Values Claude should reuse'), findsNothing);
+  });
+
+  group('settings polish (AC5)', () {
+    testWidgets('models have friendly names with the id as a caption', (
+      tester,
+    ) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      expect(find.text('Sonnet, most accurate'), findsOneWidget);
+      expect(find.text('Haiku, faster and cheaper'), findsOneWidget);
+      expect(find.text(defaultModel), findsOneWidget);
+      expect(find.text(haikuModel), findsOneWidget);
+    });
+
+    testWidgets('API key and daily goal each live in one card', (tester) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      for (final keys in [
+        ['api-key-field', 'api-key-save', 'test-connection-button'],
+        ['goal-field', 'goal-save'],
+      ]) {
+        final card = find.ancestor(
+          of: find.byKey(Key(keys.first)),
+          matching: find.byType(Card),
+        );
+        expect(card, findsWidgets);
+        for (final k in keys.skip(1)) {
+          await tester.ensureVisible(find.byKey(Key(k)));
+          expect(
+            find.descendant(of: card.first, matching: find.byKey(Key(k))),
+            findsOneWidget,
+            reason: k,
+          );
+        }
+      }
+    });
+
+    testWidgets('Test connection is a quiet text button', (tester) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('test-connection-button')),
+          matching: find.byType(Text),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget(find.byKey(const Key('test-connection-button'))),
+        isA<TextButton>(),
+      );
+    });
+
+    testWidgets('submitting the goal field saves it', (tester) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      await tester.ensureVisible(find.byKey(const Key('goal-field')));
+      await tester.enterText(find.byKey(const Key('goal-field')), '1900');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(await h.config.dailyGoalKcal(), 1900);
+    });
+
+    testWidgets('the debug banner is off', (tester) async {
+      await h.init();
+      await h.pump(tester, const SnapMacrosApp());
+      expect(
+        tester
+            .widget<MaterialApp>(
+              find.descendant(
+                of: find.byType(SnapMacrosApp),
+                matching: find.byType(MaterialApp),
+              ),
+            )
+            .debugShowCheckedModeBanner,
+        isFalse,
+      );
+    });
   });
 }
