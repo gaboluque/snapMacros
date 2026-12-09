@@ -12,6 +12,25 @@ class MacroColors {
   static const warning = Color(0xFFB26A00);
 }
 
+/// Spacing scale and shape tokens shared by every screen.
+class Space {
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 24;
+
+  /// Horizontal margin of a page.
+  static const double page = 20;
+}
+
+class Radii {
+  static const double card = 20;
+
+  /// Inputs and chips.
+  static const double field = 14;
+}
+
 const _seed = Color(0xFF1F9D8A);
 
 ThemeData buildTheme(Brightness brightness) {
@@ -37,7 +56,9 @@ ThemeData buildTheme(Brightness brightness) {
       elevation: 0,
       color: scheme.surfaceContainerLow,
       margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(Radii.card),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
@@ -46,7 +67,9 @@ ThemeData buildTheme(Brightness brightness) {
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(Radii.field),
+      ),
     ),
   );
 }

@@ -235,26 +235,44 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  Widget _macroStat(String label, String key, double grams, Color color) =>
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _macroRow(
+    String label,
+    String key,
+    String barKey,
+    double grams,
+    double share,
+    Color color,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        Row(
           children: [
-            Row(
-              children: [
-                MacroDot(color),
-                const SizedBox(width: 6),
-                Text(label, style: Theme.of(context).textTheme.labelMedium),
-              ],
-            ),
+            MacroDot(color),
+            const SizedBox(width: Space.sm),
+            Text(label, style: theme.textTheme.labelLarge),
+            const Spacer(),
             Text(
-              '${fmt(grams)} g',
+              '${fmtGrams(grams)} g',
               key: Key(key),
-              style: Theme.of(context).textTheme.titleMedium,
+              style: theme.textTheme.labelLarge,
             ),
           ],
         ),
-      );
+        const SizedBox(height: Space.xs),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(3),
+          child: LinearProgressIndicator(
+            key: Key(barKey),
+            value: share,
+            minHeight: 6,
+            color: color,
+            backgroundColor: theme.colorScheme.surfaceContainerHighest,
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _totals() {
     double sum(double Function(Meal) f) => _meals.fold(0.0, (a, m) => a + f(m));
@@ -265,83 +283,113 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final fat = sum((m) => m.fatG);
     final goal = _goal;
     final over = goal != null && kcal > goal;
+    // No macro targets exist, so each bar is that macro's share of eaten kcal.
+    double share(double grams, int kcalPerGram) =>
+        kcal <= 0 ? 0 : (grams * kcalPerGram / kcal).clamp(0.0, 1.0);
     final kcalText = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-          fmt(kcal),
+          fmtKcal(kcal),
           key: const Key('daily-total-kcal'),
           style: theme.textTheme.headlineMedium,
         ),
         Text('kcal', style: theme.textTheme.labelMedium),
       ],
     );
+    final ring = SizedBox(
+      width: 112,
+      height: 112,
+      child: TweenAnimationBuilder<double>(
+        key: const Key('calorie-ring'),
+        tween: Tween(end: goal == null ? 0.0 : (kcal / goal).clamp(0.0, 1.0)),
+        duration: const Duration(milliseconds: 600),
+        curve: Curves.easeOutCubic,
+        builder: (_, value, child) => Stack(
+          alignment: Alignment.center,
+          children: [
+            SizedBox.expand(
+              child: CircularProgressIndicator(
+                value: value,
+                strokeWidth: 10,
+                strokeCap: StrokeCap.round,
+                backgroundColor: theme.colorScheme.surfaceContainerHighest,
+                color: over
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+              ),
+            ),
+            child!,
+          ],
+        ),
+        child: kcalText,
+      ),
+    );
     return Card(
+      key: const Key('summary-card'),
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: const EdgeInsets.all(Space.lg),
         child: Column(
           children: [
-            if (goal != null && goal > 0) ...[
-              SizedBox(
-                width: 168,
-                height: 168,
-                child: TweenAnimationBuilder<double>(
-                  key: const Key('calorie-ring'),
-                  tween: Tween(end: (kcal / goal).clamp(0.0, 1.0)),
-                  duration: const Duration(milliseconds: 600),
-                  curve: Curves.easeOutCubic,
-                  builder: (_, value, child) => Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      SizedBox.expand(
-                        child: CircularProgressIndicator(
-                          value: value,
-                          strokeWidth: 14,
-                          strokeCap: StrokeCap.round,
-                          backgroundColor:
-                              theme.colorScheme.surfaceContainerHighest,
-                          color: over
-                              ? theme.colorScheme.error
-                              : theme.colorScheme.primary,
+            if (goal != null && goal > 0)
+              Row(
+                children: [
+                  ring,
+                  const SizedBox(width: Space.xl),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          over
+                              ? '${fmtKcal(kcal - goal)} kcal over'
+                              : '${fmtKcal(goal - kcal)} kcal left',
+                          key: const Key('goal-remaining'),
+                          style: theme.textTheme.titleLarge?.copyWith(
+                            color: over ? theme.colorScheme.error : null,
+                          ),
                         ),
-                      ),
-                      child!,
-                    ],
+                        const SizedBox(height: Space.xs),
+                        Text(
+                          'Goal ${fmtKcal(goal.toDouble())} kcal',
+                          key: const Key('goal-target'),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  child: kcalText,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                over
-                    ? '${fmt(kcal - goal)} kcal over'
-                    : '${fmt(goal - kcal)} kcal left',
-                key: const Key('goal-remaining'),
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: over ? theme.colorScheme.error : null,
-                ),
-              ),
-            ] else
+                ],
+              )
+            else
               kcalText,
-            const SizedBox(height: 16),
-            MacroBar(proteinG: protein, carbsG: carbs, fatG: fat),
-            const SizedBox(height: 12),
-            Row(
-              children: [
-                _macroStat(
-                  'Protein',
-                  'daily-total-protein',
-                  protein,
-                  MacroColors.protein,
-                ),
-                _macroStat(
-                  'Carbs',
-                  'daily-total-carbs',
-                  carbs,
-                  MacroColors.carbs,
-                ),
-                _macroStat('Fat', 'daily-total-fat', fat, MacroColors.fat),
-              ],
+            const SizedBox(height: Space.md),
+            _macroRow(
+              'Protein',
+              'daily-total-protein',
+              'macro-bar-protein',
+              protein,
+              share(protein, 4),
+              MacroColors.protein,
+            ),
+            const SizedBox(height: Space.sm),
+            _macroRow(
+              'Carbs',
+              'daily-total-carbs',
+              'macro-bar-carbs',
+              carbs,
+              share(carbs, 4),
+              MacroColors.carbs,
+            ),
+            const SizedBox(height: Space.sm),
+            _macroRow(
+              'Fat',
+              'daily-total-fat',
+              'macro-bar-fat',
+              fat,
+              share(fat, 9),
+              MacroColors.fat,
             ),
           ],
         ),
@@ -357,7 +405,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       child: Icon(Icons.restaurant, color: scheme.onSurfaceVariant),
     );
     return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      key: Key('meal-thumb-${m.id}'),
+      borderRadius: BorderRadius.circular(Radii.field),
       child: SizedBox(
         width: 64,
         height: 64,
@@ -376,13 +425,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       t.name[0].toUpperCase() + t.name.substring(1);
 
   Widget _macroDot(Color c, double g, String letter) => Padding(
-    padding: const EdgeInsets.only(right: 10),
+    padding: const EdgeInsets.only(right: Space.md),
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         MacroDot(c),
         const SizedBox(width: 4),
-        Text('${fmt(g)}$letter', style: Theme.of(context).textTheme.bodySmall),
+        Text(
+          '${fmtGrams(g)}$letter',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
       ],
     ),
   );
@@ -400,7 +452,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       background: Container(
         decoration: BoxDecoration(
           color: theme.colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(Radii.card),
         ),
         alignment: Alignment.centerRight,
         padding: const EdgeInsets.only(right: 24),
@@ -418,25 +470,40 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child: Column(
               children: [
                 Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _thumb(m),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: Space.md),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            m.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleMedium,
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  m.name,
+                                  key: Key('meal-title-${m.id}'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.titleMedium,
+                                ),
+                              ),
+                              const SizedBox(width: Space.sm),
+                              Text(
+                                '${fmtKcal(m.kcal)} kcal',
+                                key: Key('meal-kcal-${m.id}'),
+                                style: theme.textTheme.titleSmall,
+                              ),
+                            ],
                           ),
                           Text(
                             '${_typeLabel(m.type)} · $time',
                             style: theme.textTheme.bodySmall,
                           ),
-                          const SizedBox(height: 4),
-                          Row(
+                          const SizedBox(height: Space.sm),
+                          Wrap(
                             children: [
                               _macroDot(MacroColors.protein, m.proteinG, 'P'),
                               _macroDot(MacroColors.carbs, m.carbsG, 'C'),
@@ -445,11 +512,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                         ],
                       ),
-                    ),
-                    Text(
-                      '${fmt(m.kcal)} kcal',
-                      key: Key('meal-kcal-${m.id}'),
-                      style: theme.textTheme.titleSmall,
                     ),
                   ],
                 ),
@@ -510,7 +572,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   );
 
   Widget _today() => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 8, 16, 112),
+    padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, 96),
     children: [
       if (_status != HealthStatus.ready) ...[
         _banner(),
@@ -519,7 +581,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _totals(),
       const SizedBox(height: 12),
       if (_loaded && _meals.isEmpty) _empty(),
-      for (final m in _meals) ...[_tile(m), const SizedBox(height: 8)],
+      for (final m in _meals) ...[_tile(m), const SizedBox(height: Space.md)],
     ],
   );
 

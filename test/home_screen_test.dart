@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snap_macros/models/meal.dart';
 import 'package:snap_macros/screens/composer_screen.dart';
 import 'package:snap_macros/screens/home_screen.dart';
 import 'package:snap_macros/screens/my_foods_screen.dart';
@@ -196,6 +197,136 @@ void main() {
       await h.pump(tester, const HomeScreen());
       expect(textOf(tester, 'goal-remaining'), isNot(contains('-')));
       expect(textOf(tester, 'goal-remaining'), contains('over'));
+    });
+  });
+
+  group('compact Today (ui-polish-2 AC1)', () {
+    MealItem item(double kcal, double p, double c, double f) => MealItem(
+      food: 'Mix',
+      quantity: 1,
+      unitLabel: 'bowl',
+      grams: 100,
+      kcal: kcal,
+      proteinG: p,
+      carbsG: c,
+      fatG: f,
+    );
+
+    Future<void> openToday(WidgetTester tester) async {
+      tester.view.physicalSize = const Size(412, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await h.pump(tester, const HomeScreen());
+    }
+
+    testWidgets('kcal are whole numbers, grams keep a decimal only under 10', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setDailyGoalKcal(2000);
+      h.repo.meals.add(
+        meal(id: 'a', items: [item(1273.1, 35.04, 120.6, 4.14)]),
+      );
+      await openToday(tester);
+
+      expect(textOf(tester, 'daily-total-kcal'), '1273');
+      expect(textOf(tester, 'meal-kcal-a'), '1273 kcal');
+      expect(textOf(tester, 'goal-remaining'), '727 kcal left');
+      expect(textOf(tester, 'daily-total-protein'), '35 g');
+      expect(textOf(tester, 'daily-total-carbs'), '121 g');
+      expect(textOf(tester, 'daily-total-fat'), '4.1 g');
+    });
+
+    testWidgets('summary card is compact: 112 px ring, kcal left, goal', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setDailyGoalKcal(2000);
+      h.repo.meals.add(meal(id: 'a'));
+      await openToday(tester);
+
+      expect(
+        tester.getSize(find.byKey(const Key('calorie-ring'))),
+        const Size(112, 112),
+      );
+      expect(textOf(tester, 'goal-remaining'), '1635 kcal left');
+      expect(textOf(tester, 'goal-target'), contains('2000'));
+      expect(
+        tester.getSize(find.byKey(const Key('summary-card'))).height,
+        lessThan(300),
+      );
+    });
+
+    testWidgets('each macro row has a thin bar: share of eaten kcal', (
+      tester,
+    ) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a', items: [item(400, 25, 50, 11.1)]));
+      await openToday(tester);
+
+      double value(String k) => tester
+          .widget<LinearProgressIndicator>(find.byKey(Key('macro-bar-$k')))
+          .value!;
+      expect(value('protein'), closeTo(100 / 400, 0.001));
+      expect(value('carbs'), closeTo(200 / 400, 0.001));
+      expect(value('fat'), closeTo(99.9 / 400, 0.001));
+      expect(
+        tester.getSize(find.byKey(const Key('macro-bar-protein'))).height,
+        lessThanOrEqualTo(8),
+      );
+    });
+
+    testWidgets('macro bars are empty, not NaN, with no meals', (tester) async {
+      await h.init();
+      await openToday(tester);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byKey(const Key('macro-bar-protein')),
+            )
+            .value,
+        0,
+      );
+    });
+
+    testWidgets('meal row: kcal right-aligned at title height, 12 px gaps', (
+      tester,
+    ) async {
+      await h.init();
+      h.repo.meals.addAll([meal(id: 'a'), meal(id: 'b')]);
+      await openToday(tester);
+
+      final title = tester.getRect(find.byKey(const Key('meal-title-a')));
+      final kcal = tester.getRect(find.byKey(const Key('meal-kcal-a')));
+      final row = tester.getRect(find.byKey(const Key('meal-a')));
+      expect((kcal.top - title.top).abs(), lessThan(6));
+      expect(row.right - kcal.right, lessThanOrEqualTo(16));
+      expect(
+        tester.getSize(find.byKey(const Key('meal-thumb-a'))),
+        const Size(64, 64),
+      );
+      final next = tester.getRect(find.byKey(const Key('meal-b')));
+      expect(next.top - row.bottom, 12);
+    });
+
+    testWidgets('the last row clears the Log a meal button', (tester) async {
+      await h.init();
+      h.repo.meals.addAll([for (final i in 'abcdefgh'.split('')) meal(id: i)]);
+      await openToday(tester);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      final last = tester.getRect(find.byKey(const Key('meal-h')));
+      final fab = tester.getRect(find.byKey(const Key('log-meal')));
+      expect(last.bottom, lessThanOrEqualTo(fab.top));
+    });
+
+    testWidgets('settings keeps a 48 px target', (tester) async {
+      await h.init();
+      await openToday(tester);
+      final s = tester.getSize(find.byKey(const Key('open-settings')));
+      expect(s.width, greaterThanOrEqualTo(48));
+      expect(s.height, greaterThanOrEqualTo(48));
     });
   });
 
