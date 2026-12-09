@@ -127,6 +127,103 @@ void main() {
     });
   });
 
+  group('add by hand (AC1)', () {
+    Future<void> fillValid(
+      WidgetTester tester, {
+      String name = 'Oat bar',
+    }) async {
+      await type(tester, 'food-name', name);
+      await type(tester, 'food-grams', '40');
+      await type(tester, 'food-kcal', '160');
+      await type(tester, 'food-protein', '3');
+      await type(tester, 'food-carbs', '24');
+      await type(tester, 'food-fat', '6');
+    }
+
+    testWidgets('the FAB opens the editor empty', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-add')));
+      await tester.pumpAndSettle();
+
+      for (final k in [
+        'food-name',
+        'food-grams',
+        'food-kcal',
+        'food-protein',
+        'food-carbs',
+        'food-fat',
+      ]) {
+        expect(fieldText(tester, k), '', reason: k);
+      }
+      expect(find.byKey(const Key('food-save')), findsOneWidget);
+    });
+
+    testWidgets('Save stores a new corrected entry and lists it', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-add')));
+      await tester.pumpAndSettle();
+      await fillValid(tester);
+      await tester.tap(find.byKey(const Key('food-save')));
+      await tester.pumpAndSettle();
+
+      final e = h.foods.entries.single;
+      expect(e.name, 'oat bar');
+      expect(e.gramsPerPortion, 40);
+      expect(e.kcal, 160);
+      expect(e.proteinG, 3);
+      expect(e.carbsG, 24);
+      expect(e.fatG, 6);
+      expect(e.corrected, true);
+      expect(find.byKey(const Key('food-oat bar')), findsOneWidget);
+      expect(find.byKey(const Key('my-foods-empty')), findsNothing);
+    });
+
+    testWidgets('a name with the same key updates the existing entry', (
+      tester,
+    ) async {
+      h.foods.entries.add(food(name: 'oat bar', kcal: 100));
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-add')));
+      await tester.pumpAndSettle();
+      await fillValid(tester, name: '  OAT   Bar ');
+      await tester.tap(find.byKey(const Key('food-save')));
+      await tester.pumpAndSettle();
+
+      final e = h.foods.entries.single;
+      expect(e.kcal, 160);
+      expect(e.corrected, true);
+    });
+
+    testWidgets('invalid input is not saved and the editor stays', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-add')));
+      await tester.pumpAndSettle();
+      await fillValid(tester);
+      await type(tester, 'food-kcal', '0');
+      await tester.tap(find.byKey(const Key('food-save')));
+      await tester.pumpAndSettle();
+
+      expect(h.foods.entries, isEmpty);
+      expect(find.byKey(const Key('food-save')), findsOneWidget);
+    });
+
+    testWidgets('leaving without Save adds nothing', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-add')));
+      await tester.pumpAndSettle();
+      await fillValid(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(h.foods.entries, isEmpty);
+      expect(find.byKey(const Key('my-foods-empty')), findsOneWidget);
+    });
+  });
+
   group('delete', () {
     setUp(() => h.foods.entries.add(food(name: 'rice')));
 

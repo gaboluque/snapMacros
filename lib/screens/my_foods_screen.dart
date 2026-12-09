@@ -30,7 +30,7 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
     if (mounted) setState(() => _foods = foods);
   }
 
-  Future<void> _edit(FoodEntry food) async {
+  Future<void> _edit(FoodEntry? food) async {
     await Navigator.of(
       context,
     ).push(MaterialPageRoute<void>(builder: (_) => _FoodEditor(food: food)));
@@ -65,7 +65,7 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
   @override
   Widget build(BuildContext context) {
     final foods = _foods;
-    return foods == null
+    final list = foods == null
         ? const SizedBox.shrink()
         : foods.isEmpty
         ? const Center(
@@ -79,7 +79,8 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
             ),
           )
         : ListView(
-            padding: const EdgeInsets.all(16),
+            // Bottom room so the last card clears the FAB.
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
             children: [
               for (final f in foods)
                 Card(
@@ -104,26 +105,51 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
                 ),
             ],
           );
+    // The FAB lives here, not in Home's Scaffold, so the tab body is complete.
+    return Stack(
+      children: [
+        list,
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: FloatingActionButton.extended(
+            key: const Key('food-add'),
+            icon: const Icon(Icons.add),
+            label: const Text('Add food'),
+            onPressed: () => _edit(null),
+          ),
+        ),
+      ],
+    );
   }
 }
 
 class _FoodEditor extends ConsumerStatefulWidget {
   const _FoodEditor({required this.food});
-  final FoodEntry food;
+
+  /// Null when adding a food by hand.
+  final FoodEntry? food;
 
   @override
   ConsumerState<_FoodEditor> createState() => _FoodEditorState();
 }
 
 class _FoodEditorState extends ConsumerState<_FoodEditor> {
-  late final _name = TextEditingController(text: widget.food.name);
+  late final _name = TextEditingController(text: widget.food?.name ?? '');
   late final _grams = TextEditingController(
-    text: fmt(widget.food.gramsPerPortion),
+    text: _initial((f) => f.gramsPerPortion),
   );
-  late final _kcal = TextEditingController(text: fmt(widget.food.kcal));
-  late final _protein = TextEditingController(text: fmt(widget.food.proteinG));
-  late final _carbs = TextEditingController(text: fmt(widget.food.carbsG));
-  late final _fat = TextEditingController(text: fmt(widget.food.fatG));
+  late final _kcal = TextEditingController(text: _initial((f) => f.kcal));
+  late final _protein = TextEditingController(
+    text: _initial((f) => f.proteinG),
+  );
+  late final _carbs = TextEditingController(text: _initial((f) => f.carbsG));
+  late final _fat = TextEditingController(text: _initial((f) => f.fatG));
+
+  String _initial(double Function(FoodEntry) pick) {
+    final f = widget.food;
+    return f == null ? '' : fmt(pick(f));
+  }
 
   @override
   void dispose() {
@@ -162,17 +188,19 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
       return;
     }
     final f = widget.food;
+    // Adding: store.update on an unseen key inserts, and on the key of an
+    // existing food replaces it, which is the duplicate-name rule.
     await store.update(
-      f.name,
+      f?.name ?? name,
       FoodEntry(
         name: name,
-        unitLabel: f.unitLabel,
+        unitLabel: f?.unitLabel ?? 'portion',
         gramsPerPortion: grams,
         kcal: kcal,
         proteinG: protein,
         carbsG: carbs,
         fatG: fat,
-        lastUsed: f.lastUsed,
+        lastUsed: f?.lastUsed ?? DateTime.now(),
       ),
     );
     navigator.pop();
@@ -191,7 +219,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Edit food')),
+    appBar: AppBar(title: Text(widget.food == null ? 'Add food' : 'Edit food')),
     body: SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
@@ -206,7 +234,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
             ),
           ),
           Text(
-            'Values per portion (1 ${widget.food.unitLabel})',
+            'Values per portion (1 ${widget.food?.unitLabel ?? 'portion'})',
             style: Theme.of(context).textTheme.labelLarge,
           ),
           const SizedBox(height: 8),
