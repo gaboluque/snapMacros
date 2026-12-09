@@ -157,8 +157,8 @@ void main() {
 
       slider(tester).onChanged!(2.0);
       await tester.pumpAndSettle();
-      // Still a draft: the card and totals move only on Save.
-      expect(textOf(tester, 'item-kcal-0'), contains('200'));
+      // Still a draft: the header follows it, the totals move only on Save.
+      expect(textOf(tester, 'item-kcal-0'), contains('400'));
       expect(textOf(tester, 'total-kcal'), contains('365'));
 
       await saveItem(tester, 0);
