@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:snap_macros/models/meal.dart';
 import 'package:snap_macros/services/app_config.dart';
 import 'package:snap_macros/services/food_store.dart';
 import 'package:snap_macros/services/health_writer.dart';
+import 'package:snap_macros/services/image_prep.dart';
 import 'package:snap_macros/services/macro_estimator.dart';
 import 'package:snap_macros/services/meal_repository.dart';
 import 'package:snap_macros/services/photo_source.dart';
@@ -129,6 +131,22 @@ class FakeEstimator implements MacroEstimator {
   List<MealItem>? lastItems;
   int calls = 0;
 
+  LabelFood? labelResult;
+  Uint8List? lastLabelPhoto;
+  int labelCalls = 0;
+
+  /// When set, extractLabel waits for it: lets a test see the loading state.
+  Completer<void>? labelGate;
+
+  @override
+  Future<LabelFood> extractLabel(Uint8List jpegBytes) async {
+    labelCalls++;
+    lastLabelPhoto = jpegBytes;
+    await labelGate?.future;
+    if (error != null) throw error!;
+    return labelResult!;
+  }
+
   @override
   Future<Meal> estimate(
     Uint8List? jpegBytes, {
@@ -248,4 +266,12 @@ class FakeFoodStore implements FoodStore {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Returns the photo untouched; the real prep needs the native plugin.
+class PassthroughImagePrep implements ImagePrep {
+  @override
+  Future<Uint8List> forUpload(Uint8List photo) async => photo;
+  @override
+  Future<Uint8List> thumbnail(Uint8List photo) async => photo;
 }

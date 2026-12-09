@@ -61,6 +61,7 @@ class Harness {
           mealRepositoryProvider.overrideWithValue(repo),
           macroEstimatorProvider.overrideWithValue(estimator),
           photoSourceProvider.overrideWithValue(photos),
+          imagePrepProvider.overrideWithValue(PassthroughImagePrep()),
           foodStoreProvider.overrideWithValue(foods),
           speechInputProvider.overrideWithValue(speech),
         ],

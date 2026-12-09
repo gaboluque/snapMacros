@@ -1,3 +1,5 @@
+import 'dart:developer' as developer;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../providers.dart';
 import '../services/food_store.dart';
+import '../services/macro_estimator.dart';
+import '../services/photo_source.dart';
 
 /// Remembered foods; edits here mark an entry corrected so it is always sent
 /// to Claude as user-verified. Body of the Home "My foods" tab: the Scaffold
@@ -146,6 +150,109 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
   late final _carbs = TextEditingController(text: _initial((f) => f.carbsG));
   late final _fat = TextEditingController(text: _initial((f) => f.fatG));
 
+  bool _scanning = false;
+  String? _scanError;
+
+  Future<void> _scan(Future<Uint8List?> Function(PhotoSource) pick) async {
+    final bytes = await pick(ref.read(photoSourceProvider));
+    if (bytes == null || !mounted) return;
+    setState(() {
+      _scanning = true;
+      _scanError = null;
+    });
+    String? error;
+    LabelFood? label;
+    try {
+      final Uint8List jpeg;
+      try {
+        jpeg = await ref.read(imagePrepProvider).forUpload(bytes);
+      } on Exception catch (e) {
+        developer.log('Label photo preparation failed: ${e.runtimeType}');
+        throw const EstimatorException(
+          EstimatorError.badResponse,
+          "Couldn't read that photo, try another",
+        );
+      }
+      label = await ref.read(macroEstimatorProvider).extractLabel(jpeg);
+    } on EstimatorException catch (e) {
+      error = e.message;
+    }
+    if (!mounted) return;
+    setState(() {
+      _scanning = false;
+      _scanError = error;
+      if (label != null) {
+        // Prefill only: the user reviews and taps Save.
+        _name.text = label.name;
+        _grams.text = fmt(label.servingGrams);
+        _kcal.text = fmt(label.kcal);
+        _protein.text = fmt(label.proteinG);
+        _carbs.text = fmt(label.carbsG);
+        _fat.text = fmt(label.fatG);
+      }
+    });
+  }
+
+  Widget _scanBar() => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('food-scan-camera'),
+                icon: const Icon(Icons.photo_camera_outlined),
+                label: const Text('Scan label'),
+                onPressed: _scanning
+                    ? null
+                    : () => _scan((p) => p.fromCamera()),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const Key('food-scan-gallery'),
+                icon: const Icon(Icons.photo_library_outlined),
+                label: const Text('From photo'),
+                onPressed: _scanning
+                    ? null
+                    : () => _scan((p) => p.fromGallery()),
+              ),
+            ),
+          ],
+        ),
+        if (_scanning)
+          const Padding(
+            padding: EdgeInsets.only(top: 12),
+            child: Row(
+              key: Key('food-scan-loading'),
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(width: 8),
+                Text('Reading the label...'),
+              ],
+            ),
+          ),
+        if (_scanError != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              _scanError!,
+              key: const Key('food-scan-error'),
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+      ],
+    ),
+  );
+
   String _initial(double Function(FoodEntry) pick) {
     final f = widget.food;
     return f == null ? '' : fmt(pick(f));
@@ -225,6 +332,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (widget.food == null) _scanBar(),
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
             child: TextField(

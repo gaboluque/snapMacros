@@ -418,4 +418,124 @@ void main() {
       },
     );
   });
+
+  group('extractLabel (AC2)', () {
+    Map<String, Object?> labelInput({
+      Object? servingGrams = 30,
+      Object? kcal = 120,
+      Map<String, Object?>? extra,
+    }) => {
+      'name': 'Oat bar',
+      'serving_grams': ?servingGrams,
+      'kcal': kcal,
+      'protein_g': 3,
+      'carbs_g': 20.5,
+      'fat_g': 4,
+      ...?extra,
+    };
+
+    http.Response labelOk(Map<String, Object?> input, {String? tool}) =>
+        http.Response(
+          jsonEncode({
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': 'tu_1',
+                'name': tool ?? 'read_label',
+                'input': input,
+              },
+            ],
+            'usage': {'input_tokens': 900, 'output_tokens': 60},
+          }),
+          200,
+        );
+
+    Future<LabelFood> read(http.Response r) =>
+        build(MockClient((_) async => r)).extractLabel(photo);
+
+    test('sends the photo, key and model and forces read_label', () async {
+      late http.Request seen;
+      await build(
+        MockClient((r) async {
+          seen = r;
+          return labelOk(labelInput());
+        }),
+      ).extractLabel(photo);
+
+      expect(seen.headers['x-api-key'], 'test-key');
+      final body = jsonDecode(seen.body) as Map<String, dynamic>;
+      expect(body['model'], 'claude-sonnet-5-5');
+      expect(body['tool_choice'], {'type': 'tool', 'name': 'read_label'});
+      expect((body['tools'] as List).single['name'], 'read_label');
+      final content =
+          (body['messages'] as List).single['content'] as List<dynamic>;
+      final image = content.firstWhere((b) => b['type'] == 'image');
+      expect(image['source']['data'], base64Encode(photo));
+      expect(image['source']['media_type'], 'image/jpeg');
+      final text = promptOf(seen);
+      expect(text, contains('label'));
+      expect(text, contains('per 100 g'));
+    });
+
+    test('parses per-serving values', () async {
+      final f = await read(labelOk(labelInput()));
+      expect(f.name, 'Oat bar');
+      expect(f.servingGrams, 30);
+      expect(f.kcal, 120);
+      expect(f.proteinG, 3);
+      expect(f.carbsG, 20.5);
+      expect(f.fatG, 4);
+    });
+
+    test('no serving size falls back to 100 g', () async {
+      final f = await read(labelOk(labelInput(servingGrams: null)));
+      expect(f.servingGrams, 100);
+      expect(f.kcal, 120);
+    });
+
+    test('a zero serving size also falls back to 100 g', () async {
+      final f = await read(labelOk(labelInput(servingGrams: 0)));
+      expect(f.servingGrams, 100);
+    });
+
+    final bad = <String, http.Response Function()>{
+      'no tool call': () => ok(toolUse: false),
+      'the wrong tool': () => labelOk(labelInput(), tool: 'log_meal'),
+      'marked unreadable': () =>
+          labelOk(labelInput(extra: {'readable': false})),
+      'missing kcal': () => labelOk(labelInput(kcal: null)),
+      'kcal as text': () => labelOk(labelInput(kcal: 'lots')),
+      'zero kcal': () => labelOk(labelInput(kcal: 0)),
+      'negative protein': () => labelOk(labelInput(extra: {'protein_g': -1})),
+      'empty name': () => labelOk(labelInput(extra: {'name': '  '})),
+      'input is not an object': () => labelOk({'x': 1}..['name'] = 5),
+    };
+    for (final e in bad.entries) {
+      test('${e.key} is a bad response', () async {
+        await expectLater(
+          read(e.value()),
+          throwsA(
+            isA<EstimatorException>().having(
+              (x) => x.kind,
+              'kind',
+              EstimatorError.badResponse,
+            ),
+          ),
+        );
+      });
+    }
+
+    test('shared error handling: 401 is an invalid key', () async {
+      await expectLater(
+        read(http.Response('{}', 401)),
+        throwsA(
+          isA<EstimatorException>().having(
+            (x) => x.kind,
+            'kind',
+            EstimatorError.invalidKey,
+          ),
+        ),
+      );
+    });
+  });
 }

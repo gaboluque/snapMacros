@@ -24,6 +24,24 @@ class TokenUsage {
   final int outputTokens;
 }
 
+/// Per-serving values read off a nutrition label.
+class LabelFood {
+  const LabelFood({
+    required this.name,
+    required this.servingGrams,
+    required this.kcal,
+    required this.proteinG,
+    required this.carbsG,
+    required this.fatG,
+  });
+  final String name;
+  final double servingGrams;
+  final double kcal;
+  final double proteinG;
+  final double carbsG;
+  final double fatG;
+}
+
 Future<void> _defaultDelay(Duration d) => Future<void>.delayed(d);
 void _ignoreUsage(TokenUsage usage) {}
 
@@ -209,6 +227,107 @@ class MacroEstimator {
     } on ArgumentError {
       throw _badResponse; // unknown confidence value
     }
+  }
+
+  static const _labelTool = <String, Object>{
+    'name': 'read_label',
+    'description': 'Values printed on the nutrition label in the photo',
+    'input_schema': {
+      'type': 'object',
+      'properties': {
+        'readable': {
+          'type': 'boolean',
+          'description': 'False when no nutrition label can be read',
+        },
+        'name': {'type': 'string', 'description': 'Product name'},
+        'serving_grams': {
+          'type': 'number',
+          'description':
+              'Grams in one serving; omit when the label has no serving size',
+        },
+        'kcal': {'type': 'number'},
+        'protein_g': {'type': 'number'},
+        'carbs_g': {'type': 'number'},
+        'fat_g': {'type': 'number'},
+      },
+      'required': ['name', 'kcal', 'protein_g', 'carbs_g', 'fat_g'],
+    },
+  };
+
+  static const _labelPrompt =
+      'Read the nutrition label in this photo. Give the product name, the '
+      'grams in one serving, and kcal, protein, carbs and fat for ONE '
+      'serving. If the label only lists values per 100 g and has no serving '
+      'size, omit serving_grams and give the per 100 g values. Set readable '
+      'to false if there is no legible nutrition label.';
+
+  /// Reads one food off a nutrition label photo (already prepared for
+  /// upload). The caller reviews the values before anything is saved.
+  Future<LabelFood> extractLabel(Uint8List jpegBytes) async {
+    final response = await _send({
+      'model': await model(),
+      'max_tokens': 512,
+      'tools': [_labelTool],
+      'tool_choice': {'type': 'tool', 'name': 'read_label'},
+      'messages': [
+        {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'image',
+              'source': {
+                'type': 'base64',
+                'media_type': 'image/jpeg',
+                'data': base64Encode(jpegBytes),
+              },
+            },
+            {'type': 'text', 'text': _labelPrompt},
+          ],
+        },
+      ],
+    });
+    try {
+      return _parseLabel(response);
+    } on TypeError {
+      throw _unreadableLabel;
+    }
+  }
+
+  static const _unreadableLabel = EstimatorException(
+    EstimatorError.badResponse,
+    "Couldn't read that label, try another photo",
+  );
+
+  LabelFood _parseLabel(Map<String, Object?> response) {
+    final content = response['content'] as List<Object?>? ?? const [];
+    final block = content
+        .whereType<Map<String, Object?>>()
+        .where((b) => b['type'] == 'tool_use' && b['name'] == 'read_label')
+        .firstOrNull;
+    if (block == null) throw _unreadableLabel;
+    final input = block['input']! as Map<String, Object?>;
+    if (input['readable'] == false) throw _unreadableLabel;
+
+    final name = (input['name']! as String).trim();
+    if (name.isEmpty) throw _unreadableLabel;
+    double number(String k) {
+      final v = input[k];
+      if (v is! num || v < 0 || v.isNaN) throw _unreadableLabel;
+      return v.toDouble();
+    }
+
+    final kcal = number('kcal');
+    if (kcal == 0) throw _unreadableLabel; // the editor rejects 0 kcal too
+    final serving = input['serving_grams'];
+    return LabelFood(
+      name: name,
+      // Per-100 g-only labels carry no serving: the values are then per 100 g.
+      servingGrams: serving is num && serving > 0 ? serving.toDouble() : 100,
+      kcal: kcal,
+      proteinG: number('protein_g'),
+      carbsG: number('carbs_g'),
+      fatG: number('fat_g'),
+    );
   }
 
   /// Cheap call used by Settings "Test connection"; throws [EstimatorException].
