@@ -171,6 +171,17 @@ void main() {
       expect(await h.config.dailyGoalKcal(), 1900);
     });
 
+    testWidgets('Save with an empty field keeps the stored key', (
+      tester,
+    ) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      await tester.tap(find.byKey(const Key('api-key-save')));
+      await tester.pumpAndSettle();
+      expect(h.secure.values[apiKeyStorageKey], 'test-key');
+      expect(find.text('Enter a key first'), findsOneWidget);
+    });
+
     testWidgets('the debug banner is off', (tester) async {
       await h.init();
       await h.pump(tester, const SnapMacrosApp());

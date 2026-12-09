@@ -75,6 +75,31 @@ void main() {
       expect(fieldText(tester, 'food-fat'), '0.5');
     });
 
+    testWidgets('renaming onto another food asks before overwriting', (
+      tester,
+    ) async {
+      h.foods.entries.add(food(name: 'oats', kcal: 111));
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-rice')));
+      await tester.pumpAndSettle();
+      await type(tester, 'food-name', 'Oats');
+      await tester.tap(find.byKey(const Key('food-save')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('overwrite-confirm')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('overwrite-cancel')));
+      await tester.pumpAndSettle();
+      expect(h.foods.entries.map((e) => e.name), ['rice', 'oats']);
+      expect(h.foods.entries.last.kcal, 111);
+
+      await tester.tap(find.byKey(const Key('food-save')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('overwrite-confirm')));
+      await tester.pumpAndSettle();
+      expect(h.foods.entries.map((e) => e.name), ['oats']);
+      expect(h.foods.entries.single.kcal, 200);
+    });
+
     testWidgets('Save stores the edit and marks the food corrected', (
       tester,
     ) async {

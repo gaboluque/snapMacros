@@ -227,17 +227,23 @@ FoodEntry food({
 class FakeFoodStore implements FoodStore {
   final entries = <FoodEntry>[];
   final upserted = <List<MealItem>>[];
+  Object? upsertError;
 
   @override
   Future<List<FoodEntry>> list() async => List.of(entries);
 
   @override
-  Future<void> upsertItems(List<MealItem> items) async =>
-      upserted.add(List.of(items));
+  Future<void> upsertItems(List<MealItem> items) async {
+    if (upsertError != null) throw upsertError!;
+    upserted.add(List.of(items));
+  }
 
   @override
   Future<void> update(String key, FoodEntry edited) async {
-    final i = entries.indexWhere((e) => e.name == key);
+    // Like the real store: drop the old key, then replace-or-add by new name.
+    final old = entries.indexWhere((e) => e.name == key);
+    if (old >= 0) entries.removeAt(old);
+    final i = entries.indexWhere((e) => e.name == edited.name);
     final saved = FoodEntry(
       name: edited.name,
       unitLabel: edited.unitLabel,

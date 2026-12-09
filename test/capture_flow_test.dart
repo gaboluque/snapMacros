@@ -113,6 +113,22 @@ void main() {
     },
   );
 
+  testWidgets('any exception stops the spinner and shows an error', (
+    tester,
+  ) async {
+    h.estimator.error = const FormatException('corrupt foods');
+    await pumpHome(
+      tester,
+      h,
+      prep,
+      home: AnalyzeScreen(photo: Uint8List(3)),
+      settle: false,
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('analyze-retry')), findsOneWidget);
+    expect(find.byKey(const Key('estimating')), findsNothing);
+  });
+
   testWidgets('a failure keeps the photo and Retry does not re-prepare it', (
     tester,
   ) async {

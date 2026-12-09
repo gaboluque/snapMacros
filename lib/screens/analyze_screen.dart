@@ -84,6 +84,12 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
     } on EstimatorException catch (e) {
       _pulse.stop(); // a looping animation would keep the tree from settling
       if (mounted) setState(() => _error = e.message);
+    } on Exception catch (e) {
+      // Anything else (unreadable food memory, thumbnail failure) must not
+      // leave the spinner running forever.
+      developer.log('Analyze failed: ${e.runtimeType}');
+      _pulse.stop();
+      if (mounted) setState(() => _error = 'Something went wrong, try again');
     }
   }
 

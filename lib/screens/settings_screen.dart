@@ -59,6 +59,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _saveKey() async {
+    // An empty field would delete the stored key (setApiKey('') clears it).
+    if (_keyController.text.trim().isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Enter a key first')));
+      return;
+    }
     await ref.read(appConfigProvider).setApiKey(_keyController.text);
     _keyController.clear();
     await _load();

@@ -367,6 +367,34 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
       return;
     }
     final f = widget.food;
+    // Renaming onto another existing food would silently replace it (it may
+    // be a corrected entry), so ask first. Adding replaces by design.
+    if (f != null && name != f.name) {
+      final clash = (await store.list()).any((e) => e.name == name);
+      if (clash) {
+        if (!mounted) return;
+        final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: const Text('Replace existing food?'),
+            content: Text('"$name" already exists. Saving replaces it.'),
+            actions: [
+              TextButton(
+                key: const Key('overwrite-cancel'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                key: const Key('overwrite-confirm'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: const Text('Replace'),
+              ),
+            ],
+          ),
+        );
+        if (ok != true || !mounted) return;
+      }
+    }
     // Adding: store.update on an unseen key inserts, and on the key of an
     // existing food replaces it, which is the duplicate-name rule.
     await store.update(

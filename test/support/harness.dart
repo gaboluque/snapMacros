@@ -78,6 +78,7 @@ class Harness {
     double height = 1100,
     Uint8List? photo,
     bool noPhoto = false,
+    bool editing = false,
   }) async {
     // The confirm screen is laid out for a real phone, not the 800x600 default,
     // and tall enough that the first items and their controls sit above the
@@ -92,6 +93,7 @@ class Harness {
         builder: (_) => ConfirmScreen(
           draft: draft,
           photo: noPhoto ? null : (photo ?? Uint8List(4)),
+          editing: editing,
         ),
       ),
     );

@@ -250,7 +250,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           children: [
             MacroDot(color),
             const SizedBox(width: Space.sm),
-            Text(label, style: theme.textTheme.labelLarge),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
             const Spacer(),
             Text(
               '${fmtGrams(grams)} g',
@@ -491,10 +498,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 ),
                               ),
                               const SizedBox(width: Space.sm),
-                              Text(
-                                '${fmtKcal(m.kcal)} kcal',
-                                key: Key('meal-kcal-${m.id}'),
-                                style: theme.textTheme.titleSmall,
+                              // Capped and scaled down instead of overflowing
+                              // at 320 dp or with large text.
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: MediaQuery.textScalerOf(
+                                    context,
+                                  ).scale(96),
+                                ),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    '${fmtKcal(m.kcal)} kcal',
+                                    key: Key('meal-kcal-${m.id}'),
+                                    style: theme.textTheme.titleSmall,
+                                  ),
+                                ),
                               ),
                             ],
                           ),
@@ -527,11 +546,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           color: MacroColors.warning,
                         ),
                         const SizedBox(width: 6),
-                        const Text(
-                          'Not synced',
-                          style: TextStyle(color: MacroColors.warning),
+                        const Expanded(
+                          child: Text(
+                            'Not synced',
+                            style: TextStyle(color: MacroColors.warning),
+                          ),
                         ),
-                        const Spacer(),
                         TextButton(
                           key: Key('retry-${m.id}'),
                           style: TextButton.styleFrom(
