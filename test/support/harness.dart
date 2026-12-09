@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,22 +14,46 @@ import 'package:snap_macros/services/speech_input.dart';
 
 import 'fakes.dart';
 
-/// Synthetic speech engine: [transcript] is what one listening session yields.
+/// Synthetic speech engine. Each [listen] is one session that stays open
+/// until the test ends it; [transcript] (if set) is delivered as a final
+/// result at the start. Drive a session with [say], [endSession], [fail].
 class FakeSpeechInput implements SpeechInput {
   bool isAvailable = true;
-  String transcript = 'no onions';
+  String? transcript;
   int listens = 0;
+  int stops = 0;
+  StreamController<SpeechEvent>? current;
 
   @override
   Future<bool> available() async => isAvailable;
   @override
-  Stream<String> listen() {
+  Stream<SpeechEvent> listen() {
     listens++;
-    return Stream.value(transcript);
+    final c = StreamController<SpeechEvent>();
+    current = c;
+    final t = transcript;
+    if (t != null) {
+      transcript = null;
+      Future.microtask(() => c.add(SpeechEvent(t, isFinal: true)));
+    }
+    return c.stream;
+  }
+
+  void say(String words, {bool isFinal = false}) =>
+      current!.add(SpeechEvent(words, isFinal: isFinal));
+
+  /// Android closing the session (silence or time limit).
+  void endSession() => current!.close();
+
+  void fail({bool benign = true}) {
+    current!.addError(SpeechFailure(benign: benign));
+    current!.close();
   }
 
   @override
-  Future<void> stop() async {}
+  Future<void> stop() async {
+    stops++;
+  }
 }
 
 class Harness {
