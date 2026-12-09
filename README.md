@@ -1,17 +1,35 @@
-# Snap Macros
+# Snap Macros 📸🥗
 
-Android app that turns a photo, a typed note or a spoken description of a meal into a calorie and macro estimate using Claude. You review and edit the estimate, then save it to Health Connect, which Samsung Health can read.
+**Snap a meal, tweak the numbers, done.** Calories and macros from a photo, a note or your voice, straight into Health Connect.
 
-**Flow:** photo / text / voice -> Claude estimate -> confirm and edit -> Health Connect -> Samsung Health
+![Flutter](https://img.shields.io/badge/Flutter-02569B?logo=flutter&logoColor=white)
+![Android](https://img.shields.io/badge/Android-minSdk%2026-3DDC84?logo=android&logoColor=white)
+![Claude](https://img.shields.io/badge/estimates-Claude-D97757)
+
+Snap Macros turns a photo, a typed note or a spoken description of a meal into a calorie and macro estimate using Claude. You review and edit the estimate, then save it to Health Connect, which Samsung Health can read.
+
+## Snap, check, done
+
+```mermaid
+flowchart LR
+  A["📷 Photo / ⌨️ Text / 🎤 Voice"] --> B["🤖 Claude estimate"]
+  B --> C["✏️ Review and tweak"]
+  C --> D["❤️ Health Connect"]
+  D --> E["Samsung Health"]
+```
+
+Try a note like: `200 g chicken, 1 tbsp oil`
+
+<!-- TODO screenshots -->
 
 ## Features
 
-- **Today summary** on the home screen with your logged meals and an optional daily calorie goal.
-- **Composer** with a text note, voice dictation (on-device speech-to-text) and a photo from camera or gallery. Analyze is enabled once there is text or a photo.
-- **Editable results**: review each item, adjust portions or grams, change the meal type, then Save. Nothing is written until you save. Saved meals can be edited or deleted (deleting also removes the Health Connect record).
-- **My foods**: foods Claude returns are remembered locally. Add foods manually or scan a nutrition label with the camera. Edited foods are treated as user-verified.
-- **Remembered foods in the prompt**: your verified per-portion values are sent with each estimate request so repeated meals stay consistent.
-- **Settings**: Anthropic API key, model choice, daily calorie goal and Health Connect status.
+- 📅 **Today summary** with your logged meals and an optional daily calorie goal.
+- ✍️ **Composer**: a text note, voice dictation (on-device speech-to-text) and a photo from camera or gallery. Analyze is enabled once there is text or a photo.
+- 🎚️ **Editable results**: review each item, adjust portions or grams, change the meal type, then Save. Nothing is written until you save. Saved meals can be edited or deleted (deleting also removes the Health Connect record).
+- 🍚 **My foods**: foods Claude returns are remembered locally. Add foods manually or scan a nutrition label with the camera. Edited foods are treated as user-verified.
+- 🧠 **Consistent repeats**: your verified per-portion values are sent with each estimate request, so repeated meals stay consistent.
+- ⚙️ **Settings**: Anthropic API key, model choice, daily calorie goal and Health Connect status.
 
 ## How it works
 
@@ -21,21 +39,21 @@ Android app that turns a photo, a typed note or a spoken description of a meal i
 4. You confirm or edit, and the meal is stored on the device.
 5. The meal is written to Health Connect as a nutrition record; Samsung Health shows it once it reads from Health Connect.
 
-## Setup
+## Get started in 5 steps
 
-Requirements:
+Requirements: Flutter with Dart SDK `^3.14.0` (see `pubspec.yaml`), Android only (`minSdk` 26, `compileSdk` 37), the Android SDK with `ANDROID_HOME` set (for example `~/Library/Android/sdk`), and an Anthropic API key.
 
-- Flutter with Dart SDK `^3.14.0` (see `pubspec.yaml`)
-- Android only; `minSdk` 26, `compileSdk` 37
-- Android SDK installed, with `ANDROID_HOME` set (for example `~/Library/Android/sdk`)
-- An Anthropic API key
-
-```sh
-flutter pub get
-flutter run
-```
-
-Enter your Anthropic API key in **Settings**. It is stored in the Android keystore through secure storage, not in the code or in plain preferences.
+1. Install the requirements above and connect a device or start an emulator.
+2. Fetch dependencies:
+   ```sh
+   flutter pub get
+   ```
+3. Run the app:
+   ```sh
+   flutter run
+   ```
+4. Open **Settings** and enter your Anthropic API key. It is stored in the Android keystore through secure storage, not in the code or in plain preferences.
+5. Tap **Log a meal** and snap, type or speak.
 
 Tip: set a monthly spend limit for the key in the Anthropic Console.
 
