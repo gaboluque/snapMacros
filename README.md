@@ -1,17 +1,85 @@
-# snap_macros
+# Snap Macros
 
-A new Flutter project.
+Android app that turns a photo, a typed note or a spoken description of a meal into a calorie and macro estimate using Claude. You review and edit the estimate, then save it to Health Connect, which Samsung Health can read.
 
-## Getting Started
+**Flow:** photo / text / voice -> Claude estimate -> confirm and edit -> Health Connect -> Samsung Health
 
-This project is a starting point for a Flutter application.
+## Features
 
-A few resources to get you started if this is your first Flutter project:
+- **Today summary** on the home screen with your logged meals and an optional daily calorie goal.
+- **Composer** with a text note, voice dictation (on-device speech-to-text) and a photo from camera or gallery. Analyze is enabled once there is text or a photo.
+- **Editable results**: review each item, adjust portions or grams, change the meal type, then Save. Nothing is written until you save. Saved meals can be edited or deleted (deleting also removes the Health Connect record).
+- **My foods**: foods Claude returns are remembered locally. Add foods manually or scan a nutrition label with the camera. Edited foods are treated as user-verified.
+- **Remembered foods in the prompt**: your verified per-portion values are sent with each estimate request so repeated meals stay consistent.
+- **Settings**: Anthropic API key, model choice, daily calorie goal and Health Connect status.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+## How it works
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+1. You describe a meal with a note, voice and/or a photo (photos are resized and compressed first).
+2. The app calls the Anthropic Messages API with a forced `log_meal` tool, plus your remembered foods.
+3. Claude returns items with portions, grams and macros.
+4. You confirm or edit, and the meal is stored on the device.
+5. The meal is written to Health Connect as a nutrition record; Samsung Health shows it once it reads from Health Connect.
+
+## Setup
+
+Requirements:
+
+- Flutter with Dart SDK `^3.14.0` (see `pubspec.yaml`)
+- Android only; `minSdk` 26, `compileSdk` 37
+- Android SDK installed, with `ANDROID_HOME` set (for example `~/Library/Android/sdk`)
+- An Anthropic API key
+
+```sh
+flutter pub get
+flutter run
+```
+
+Enter your Anthropic API key in **Settings**. It is stored in the Android keystore through secure storage, not in the code or in plain preferences.
+
+Tip: set a monthly spend limit for the key in the Anthropic Console.
+
+Models (choose in Settings): `claude-sonnet-5-5` (default) and `claude-haiku-5-5`.
+
+## Commands
+
+```sh
+flutter run            # run on a connected device or emulator
+flutter test           # unit and widget tests
+flutter analyze        # static analysis
+flutter build apk      # build an APK (build/app/outputs/flutter-apk/)
+adb install -r build/app/outputs/flutter-apk/app-release.apk
+```
+
+For a debug build use `flutter build apk --debug` and install `app-debug.apk`.
+
+## Health Connect and Samsung Health sync
+
+1. Make sure Health Connect is installed (built in on Android 14+; a Play Store app on older versions). Settings shows its status.
+2. On first save, grant the app permission to read and write Nutrition.
+3. In Samsung Health, open Settings -> Health Connect (path may vary by version) and allow Samsung Health to read Nutrition data from Snap Macros.
+
+## Privacy
+
+- Photos and notes you analyze are sent to the Anthropic API, along with your remembered foods. Voice is converted to text by the device's speech recognizer.
+- Meals, foods and settings are stored on the device. The API key is kept in secure storage.
+- Nutrition records are written to Health Connect, under your control there.
+
+## Project structure
+
+| Path | Contents |
+| --- | --- |
+| `lib/main.dart`, `lib/providers.dart` | App entry and Riverpod providers |
+| `lib/screens/` | Home (Today, My foods), composer, analyze, confirm/edit, settings |
+| `lib/services/` | Claude estimator, meal repository, food store, Health Connect writer, secure store, speech, photo and image prep, app config |
+| `lib/models/` | Meal model shared by estimator, storage and Health Connect |
+| `lib/widgets/`, `lib/theme.dart`, `lib/format.dart` | Shared UI, theme and formatting |
+| `test/` | Unit and widget tests, with fakes in `test/support/` |
+| `android/` | Android project and manifest (Health Connect, camera, microphone permissions) |
+
+## Limitations
+
+- Android only; no iOS support.
+- Currently run as a debug build / sideloaded APK; not published to a store.
+- Estimates are approximate and depend on the photo and description.
+- Not medical or dietary advice.
