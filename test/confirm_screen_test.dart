@@ -135,6 +135,62 @@ void main() {
       expect(textOf(tester, 'item-kcal-0'), contains('400'));
     });
 
+    group('grams slider (AC3)', () {
+      Future<void> toGrams(WidgetTester tester, Meal m) async {
+        await h.pumpConfirm(tester, m);
+        await expand(tester, 0);
+        await tester.tap(find.byKey(const Key('unit-grams')));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('ranges 5..500 g in 5 g steps for a small item', (
+        tester,
+      ) async {
+        await toGrams(tester, meal());
+        final s = slider(tester);
+        expect(s.min, 5);
+        expect(s.max, 500);
+        expect((s.max - s.min) / s.divisions!, 5);
+      });
+
+      testWidgets('max grows to 3x the original grams for a big item', (
+        tester,
+      ) async {
+        await toGrams(tester, meal(items: [rice(quantity: 2.67), chicken()]));
+        // 2.67 * 150 = 400.5 g original, so 3x = 1201.5 -> next 5 g step.
+        expect(slider(tester).max, 1205);
+        expect(slider(tester).min, 5);
+      });
+
+      testWidgets('sets grams directly and the quantity field follows', (
+        tester,
+      ) async {
+        await toGrams(tester, meal());
+        slider(tester).onChanged!(250);
+        await tester.pumpAndSettle();
+
+        expect(value(tester, 'item-grams-0'), 250);
+        expect(value(tester, 'item-qty-0'), closeTo(1.67, 0.01));
+        expect(slider(tester).value, 250);
+        // Still a draft until the item is saved.
+        expect(textOf(tester, 'total-kcal'), contains('365'));
+      });
+
+      testWidgets('steppers keep the grams slider in sync', (tester) async {
+        await toGrams(tester, meal());
+        await tester.tap(find.byKey(const Key('item-inc-0')));
+        await tester.pumpAndSettle();
+        expect(slider(tester).value, 187.5);
+      });
+
+      testWidgets('portions mode keeps its own range', (tester) async {
+        await h.pumpConfirm(tester, meal());
+        await expand(tester, 0);
+        expect(slider(tester).min, 0.25);
+        expect(slider(tester).max, 4);
+      });
+    });
+
     testWidgets('deleting an item removes it and updates totals', (
       tester,
     ) async {

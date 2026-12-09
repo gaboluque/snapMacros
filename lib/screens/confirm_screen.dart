@@ -35,10 +35,12 @@ class ConfirmScreen extends ConsumerStatefulWidget {
 
 class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   static const _step = 0.25;
+  static const _gramStep = 5.0;
 
   late Meal _meal;
   late List<double>
   _original; // Claude's quantity per item, for the slider range
+  late List<double> _originalGrams; // same, for the grams slider range
   int? _editing;
   // The expanded card edits this copy; totals only move on its Save.
   MealItem? _draft;
@@ -54,6 +56,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   void _adopt(Meal meal) {
     _meal = meal;
     _original = meal.items.map((i) => i.quantity).toList();
+    _originalGrams = meal.items.map((i) => i.grams).toList();
     // Low confidence: put the first item in front of the user.
     _editing = meal.confidence == Confidence.low && meal.items.isNotEmpty
         ? 0
@@ -108,6 +111,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final items = List.of(_meal.items)..removeAt(i);
     setState(() {
       _original.removeAt(i);
+      _originalGrams.removeAt(i);
       _meal = _meal.copyWith(items: items);
       final e = _editing;
       if (e == i) {
@@ -190,7 +194,8 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     }
   }
 
-  static double _ceilToStep(double v) => (v / _step).ceil() * _step;
+  static double _ceilToStep(double v) => _ceilTo(v, _step);
+  static double _ceilTo(double v, double step) => (v / step).ceil() * step;
 
   void _nudge(double delta) {
     final item = _draft!;
@@ -206,9 +211,17 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       4.0,
       math.max(_ceilToStep(_original[i] * 2), _ceilToStep(item.quantity)),
     );
-    final divisions = ((maxPortions - _step) / _step).round();
-    final min = useGrams ? perPortion * _step : _step;
-    final max = useGrams ? perPortion * maxPortions : maxPortions;
+    // Grams mode is a plain gram scale: 5 g steps up to 3x what Claude
+    // estimated (at least 500 g), so a 150 g bowl is not stuck at quarters.
+    final maxGrams = _ceilTo(
+      math.max(500.0, math.max(_originalGrams[i] * 3, item.grams)),
+      _gramStep,
+    );
+    final divisions = useGrams
+        ? ((maxGrams - _gramStep) / _gramStep).round()
+        : ((maxPortions - _step) / _step).round();
+    final min = useGrams ? _gramStep : _step;
+    final max = useGrams ? maxGrams : maxPortions;
     final current = useGrams ? item.grams : item.quantity;
     return Column(
       children: [
