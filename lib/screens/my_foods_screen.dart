@@ -273,7 +273,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
         Row(
           children: [
             Expanded(
-              child: OutlinedButton.icon(
+              child: FilledButton.tonalIcon(
                 key: const Key('food-scan-camera'),
                 icon: const Icon(Icons.photo_camera_outlined),
                 label: const Text('Scan label'),
@@ -284,7 +284,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: OutlinedButton.icon(
+              child: FilledButton.tonalIcon(
                 key: const Key('food-scan-gallery'),
                 icon: const Icon(Icons.photo_library_outlined),
                 label: const Text('From photo'),
@@ -439,15 +439,26 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
     navigator.pop();
   }
 
-  Widget _number(String key, String label, TextEditingController c) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: TextField(
-      key: Key(key),
-      controller: c,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9.-]'))],
-      decoration: InputDecoration(labelText: label),
-    ),
+  Widget _number(String key, String label, TextEditingController c) =>
+      TextField(
+        key: Key(key),
+        controller: c,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: [
+          FilteringTextInputFormatter.allow(RegExp(r'[0-9.-]')),
+        ],
+        decoration: InputDecoration(labelText: label),
+      );
+
+  /// Equal-width fields side by side; labels stay short so they fit 320 dp.
+  Widget _row(List<Widget> fields) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (var i = 0; i < fields.length; i++) ...[
+        if (i > 0) const SizedBox(width: Space.sm),
+        Expanded(child: fields[i]),
+      ],
+    ],
   );
 
   @override
@@ -466,35 +477,50 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
       ],
     ),
     body: SingleChildScrollView(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(Space.page),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.food == null) _scanBar(),
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: TextField(
-              key: const Key('food-name'),
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'Name'),
-            ),
+          TextField(
+            key: const Key('food-name'),
+            controller: _name,
+            textCapitalization: TextCapitalization.sentences,
+            decoration: const InputDecoration(labelText: 'Name'),
           ),
+          const SizedBox(height: Space.xl),
           Text(
             'Values per portion (1 ${widget.food?.unitLabel ?? 'portion'})',
-            style: Theme.of(context).textTheme.labelLarge,
+            style: Theme.of(context).textTheme.labelMedium,
           ),
-          const SizedBox(height: 8),
-          _number('food-grams', 'Grams per portion', _grams),
-          _number('food-kcal', 'kcal', _kcal),
-          _number('food-protein', 'Protein (g)', _protein),
-          _number('food-carbs', 'Carbs (g)', _carbs),
-          _number('food-fat', 'Fat (g)', _fat),
-          FilledButton(
-            key: const Key('food-save'),
-            onPressed: _save,
-            child: const Text('Save'),
-          ),
+          const SizedBox(height: Space.sm),
+          _row([
+            _number('food-grams', 'Grams', _grams),
+            _number('food-kcal', 'kcal', _kcal),
+          ]),
+          const SizedBox(height: Space.md),
+          _row([
+            _number('food-protein', 'Protein', _protein),
+            _number('food-carbs', 'Carbs', _carbs),
+            _number('food-fat', 'Fat', _fat),
+          ]),
         ],
+      ),
+    ),
+    // Pinned so Save is always in reach, above the keyboard too.
+    bottomNavigationBar: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          Space.page,
+          Space.sm,
+          Space.page,
+          Space.md,
+        ),
+        child: FilledButton(
+          key: const Key('food-save'),
+          onPressed: _save,
+          child: const Text('Save'),
+        ),
       ),
     ),
   );
