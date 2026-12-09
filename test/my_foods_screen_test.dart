@@ -25,6 +25,9 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  String textOf(WidgetTester t, String key) =>
+      t.widget<Text>(find.byKey(Key(key))).data!;
+
   String fieldText(WidgetTester t, String key) =>
       t.widget<TextField>(find.byKey(Key(key))).controller!.text;
 
@@ -224,12 +227,96 @@ void main() {
     });
   });
 
+  group('calmer list (ui-polish-2 AC2)', () {
+    testWidgets('rows show unit, grams, kcal and macros; no bin', (
+      tester,
+    ) async {
+      h.foods.entries.add(
+        food(
+          name: 'rice',
+          grams: 150,
+          kcal: 200.4,
+          protein: 4,
+          carbs: 44,
+          fat: 0.5,
+        ),
+      );
+      await open(tester);
+
+      expect(textOf(tester, 'food-meta-rice'), '1 bowl · 150 g · 200 kcal');
+      for (final m in ['4P', '44C', '0.5F']) {
+        expect(find.text(m), findsOneWidget);
+      }
+      expect(find.byKey(const Key('food-delete-rice')), findsNothing);
+      expect(find.byIcon(Icons.delete_outline), findsNothing);
+      expect(find.byIcon(Icons.chevron_right), findsNothing);
+    });
+
+    testWidgets('a long name stays on one line', (tester) async {
+      h.foods.entries.add(
+        food(name: 'extra long name of a food that keeps going and going on'),
+      );
+      await open(tester);
+      final t = tester.widget<Text>(
+        find.byKey(
+          const Key(
+            'food-title-extra long name of a food that keeps going and going on',
+          ),
+        ),
+      );
+      expect(t.maxLines, 1);
+    });
+
+    testWidgets('no search with 8 foods', (tester) async {
+      h.foods.entries.addAll([for (var i = 0; i < 8; i++) food(name: 'f$i')]);
+      await open(tester);
+      expect(find.byKey(const Key('food-search')), findsNothing);
+    });
+
+    testWidgets('a search appears with 9 foods', (tester) async {
+      h.foods.entries.addAll([for (var i = 0; i < 9; i++) food(name: 'f$i')]);
+      await open(tester);
+      expect(find.byKey(const Key('food-search')), findsOneWidget);
+    });
+
+    testWidgets('search filters by name and says when nothing matches', (
+      tester,
+    ) async {
+      h.foods.entries.addAll([
+        food(name: 'oat porridge'),
+        for (var i = 0; i < 8; i++) food(name: 'f$i'),
+      ]);
+      await open(tester);
+      await type(tester, 'food-search', 'OAT');
+      expect(find.byKey(const Key('food-oat porridge')), findsOneWidget);
+      expect(find.byKey(const Key('food-f1')), findsNothing);
+
+      await type(tester, 'food-search', 'zzz');
+      expect(find.byKey(const Key('food-search-empty')), findsOneWidget);
+    });
+  });
+
   group('delete', () {
     setUp(() => h.foods.entries.add(food(name: 'rice')));
 
-    testWidgets('asks first and Cancel keeps the food', (tester) async {
+    Future<void> openEditor(WidgetTester tester) async {
       await open(tester);
-      await tester.tap(find.byKey(const Key('food-delete-rice')));
+      await tester.tap(find.byKey(const Key('food-rice')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('adding a food offers no delete', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-add')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('food-editor-delete')), findsNothing);
+    });
+
+    testWidgets('the editor asks first and Cancel keeps the food', (
+      tester,
+    ) async {
+      await openEditor(tester);
+      await tester.tap(find.byKey(const Key('food-editor-delete')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('delete-confirm')), findsOneWidget);
       expect(h.foods.entries, hasLength(1));
@@ -237,19 +324,20 @@ void main() {
       await tester.tap(find.byKey(const Key('delete-cancel')));
       await tester.pumpAndSettle();
       expect(h.foods.entries, hasLength(1));
-      expect(find.byKey(const Key('food-rice')), findsOneWidget);
+      expect(find.byKey(const Key('food-save')), findsOneWidget);
     });
 
-    testWidgets('Confirm removes it and the empty state returns', (
+    testWidgets('Confirm removes it, closes the editor, empty state returns', (
       tester,
     ) async {
-      await open(tester);
-      await tester.tap(find.byKey(const Key('food-delete-rice')));
+      await openEditor(tester);
+      await tester.tap(find.byKey(const Key('food-editor-delete')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('delete-confirm')));
       await tester.pumpAndSettle();
 
       expect(h.foods.entries, isEmpty);
+      expect(find.byKey(const Key('food-save')), findsNothing);
       expect(find.byKey(const Key('food-rice')), findsNothing);
       expect(find.byKey(const Key('my-foods-empty')), findsOneWidget);
     });

@@ -9,6 +9,8 @@ import '../providers.dart';
 import '../services/food_store.dart';
 import '../services/macro_estimator.dart';
 import '../services/photo_source.dart';
+import '../theme.dart';
+import '../widgets/macro_widgets.dart';
 
 /// Remembered foods; edits here mark an entry corrected so it is always sent
 /// to Claude as user-verified. Body of the Home "My foods" tab: the Scaffold
@@ -21,12 +23,22 @@ class MyFoodsScreen extends ConsumerStatefulWidget {
 }
 
 class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
+  /// The search field appears once the list is long enough to need it.
+  static const _searchAfter = 8;
+
   List<FoodEntry>? _foods;
+  final _query = TextEditingController();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -41,40 +53,91 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
     await _load();
   }
 
-  Future<void> _delete(FoodEntry food) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove this food?'),
-        content: Text(food.name),
-        actions: [
-          TextButton(
-            key: const Key('delete-cancel'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
+  Widget _dot(Color c, String text) => Padding(
+    padding: const EdgeInsets.only(right: Space.md),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MacroDot(c),
+        const SizedBox(width: Space.xs),
+        Text(text, style: Theme.of(context).textTheme.bodySmall),
+      ],
+    ),
+  );
+
+  Widget _row(FoodEntry f) {
+    final theme = Theme.of(context);
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: Key('food-${f.name}'),
+        onTap: () => _edit(f),
+        child: Padding(
+          padding: const EdgeInsets.all(Space.lg),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      f.name,
+                      key: Key('food-title-${f.name}'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium,
+                    ),
+                  ),
+                  if (f.corrected)
+                    Icon(
+                      Icons.verified_outlined,
+                      size: 18,
+                      color: theme.colorScheme.primary,
+                    ),
+                ],
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                '1 ${f.unitLabel} · ${fmtGrams(f.gramsPerPortion)} g · '
+                '${fmtKcal(f.kcal)} kcal',
+                key: Key('food-meta-${f.name}'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: Space.sm),
+              Wrap(
+                children: [
+                  _dot(MacroColors.protein, '${fmtGrams(f.proteinG)}P'),
+                  _dot(MacroColors.carbs, '${fmtGrams(f.carbsG)}C'),
+                  _dot(MacroColors.fat, '${fmtGrams(f.fatG)}F'),
+                ],
+              ),
+            ],
           ),
-          FilledButton(
-            key: const Key('delete-confirm'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
+        ),
       ),
     );
-    if (ok != true || !mounted) return;
-    await ref.read(foodStoreProvider).delete(food.name);
-    await _load();
   }
 
   @override
   Widget build(BuildContext context) {
     final foods = _foods;
+    final query = _query.text.trim().toLowerCase();
+    final shown = foods == null
+        ? const <FoodEntry>[]
+        : [
+            for (final f in foods)
+              if (query.isEmpty || f.name.toLowerCase().contains(query)) f,
+          ];
     final list = foods == null
         ? const SizedBox.shrink()
         : foods.isEmpty
         ? const Center(
             child: Padding(
-              padding: EdgeInsets.all(24),
+              padding: EdgeInsets.all(Space.xl),
               child: Text(
                 'No foods yet. Foods you log are remembered here.',
                 key: Key('my-foods-empty'),
@@ -84,29 +147,38 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
           )
         : ListView(
             // Bottom room so the last card clears the FAB.
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+            padding: const EdgeInsets.fromLTRB(
+              Space.page,
+              Space.sm,
+              Space.page,
+              96,
+            ),
             children: [
-              for (final f in foods)
-                Card(
-                  child: ListTile(
-                    key: Key('food-${f.name}'),
-                    title: Text(f.name),
-                    subtitle: Text(
-                      '1 ${f.unitLabel} = ${fmt(f.gramsPerPortion)} g, '
-                      '${fmt(f.kcal)} kcal',
-                    ),
-                    leading: f.corrected
-                        ? const Icon(Icons.verified_outlined)
-                        : null,
-                    trailing: IconButton(
-                      key: Key('food-delete-${f.name}'),
-                      tooltip: 'Delete',
-                      icon: const Icon(Icons.delete_outline),
-                      onPressed: () => _delete(f),
-                    ),
-                    onTap: () => _edit(f),
+              if (foods.length > _searchAfter) ...[
+                TextField(
+                  key: const Key('food-search'),
+                  controller: _query,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(
+                    hintText: 'Search foods',
+                    prefixIcon: Icon(Icons.search),
                   ),
                 ),
+                const SizedBox(height: Space.md),
+              ],
+              if (shown.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.all(Space.xl),
+                  child: Text(
+                    'No food matches that.',
+                    key: Key('food-search-empty'),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              for (final f in shown) ...[
+                _row(f),
+                const SizedBox(height: Space.md),
+              ],
             ],
           );
     // The FAB lives here, not in Home's Scaffold, so the tab body is complete.
@@ -114,8 +186,8 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
       children: [
         list,
         Positioned(
-          right: 16,
-          bottom: 16,
+          right: Space.page,
+          bottom: Space.lg,
           child: FloatingActionButton.extended(
             key: const Key('food-add'),
             icon: const Icon(Icons.add),
@@ -313,6 +385,32 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
     navigator.pop();
   }
 
+  Future<void> _delete(FoodEntry food) async {
+    final navigator = Navigator.of(context);
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove this food?'),
+        content: Text(food.name),
+        actions: [
+          TextButton(
+            key: const Key('delete-cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const Key('delete-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await ref.read(foodStoreProvider).delete(food.name);
+    navigator.pop();
+  }
+
   Widget _number(String key, String label, TextEditingController c) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: TextField(
@@ -326,7 +424,19 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.food == null ? 'Add food' : 'Edit food')),
+    appBar: AppBar(
+      title: Text(widget.food == null ? 'Add food' : 'Edit food'),
+      actions: [
+        // Delete lives here, behind a confirm, not on the list rows.
+        if (widget.food != null)
+          IconButton(
+            key: const Key('food-editor-delete'),
+            tooltip: 'Delete',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: () => _delete(widget.food!),
+          ),
+      ],
+    ),
     body: SingleChildScrollView(
       padding: const EdgeInsets.all(16),
       child: Column(
