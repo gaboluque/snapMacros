@@ -43,36 +43,31 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Confirm open item in grams with a long name, 320 dp, x$scale', (
-      tester,
-    ) async {
-      final long = MealItem(
-        food: 'Whole grain rice cake with almond butter and sliced banana',
-        quantity: 1,
-        unitLabel: 'portion',
-        grams: 150,
-        kcal: 200,
-        proteinG: 4,
-        carbsG: 44,
-        fatG: 0.5,
-      );
-      await h.pumpConfirm(
-        tester,
-        meal(confidence: Confidence.low, items: [long, chicken()]),
-      );
-      small(tester, scale);
-      await tester.pumpAndSettle();
-      // Scroll the editor into the 640 dp viewport (the header photo is tall).
-      await tester.drag(
-        find.byType(CustomScrollView).first,
-        Offset(0, -300 * scale - 100),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('unit-grams')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('item-grams-0')), findsOneWidget);
-      expect(find.byKey(const Key('item-macro-f-0')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
+    testWidgets(
+      'Confirm open item in grams with a long name, 320 dp, x$scale',
+      (tester) async {
+        final long = MealItem(
+          food: 'Whole grain rice cake with almond butter and sliced banana',
+          quantity: 1,
+          unitLabel: 'portion',
+          grams: 150,
+          kcal: 200,
+          proteinG: 4,
+          carbsG: 44,
+          fatG: 0.5,
+        );
+        await h.pumpConfirm(
+          tester,
+          meal(confidence: Confidence.low, items: [long, chicken()]),
+        );
+        small(tester, scale);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('unit-grams')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('item-grams-0')), findsOneWidget);
+        expect(find.byKey(const Key('item-macro-f-0')), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
   }
 }

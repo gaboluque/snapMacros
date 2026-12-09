@@ -57,6 +57,10 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   bool _grams = false;
   bool _busy = false;
 
+  /// Rebuilds the open editor sheet too: it lives in its own route, so the
+  /// screen's setState alone does not reach it.
+  StateSetter? _sheetSet;
+
   @override
   void initState() {
     super.initState();
@@ -67,32 +71,60 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     _meal = meal;
     _original = meal.items.map((i) => i.quantity).toList();
     _originalGrams = meal.items.map((i) => i.grams).toList();
-    // Low confidence: put the first item in front of the user.
-    _editing = meal.confidence == Confidence.low && meal.items.isNotEmpty
-        ? 0
-        : null;
-    _draft = _editing == null ? null : meal.items[_editing!];
+    _editing = null;
+    _draft = null;
     _grams = false;
+    // Low confidence: put the first item in front of the user.
+    if (meal.confidence == Confidence.low && meal.items.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _editing == null && _meal.items.isNotEmpty) {
+          _openEditor(0);
+        }
+      });
+    }
   }
 
-  void _toggle(int i) => setState(() {
-    final open = _editing != i;
-    _editing = open ? i : null;
-    _draft = open ? _meal.items[i] : null;
-    _grams = false;
-  });
+  void _update(VoidCallback change) {
+    setState(change);
+    _sheetSet?.call(() {});
+  }
 
-  void _saveItem(int i) {
-    final items = List.of(_meal.items)..[i] = _draft!;
+  /// The editor is a bottom sheet over the list. It edits a copy: totals move
+  /// only on its Save; closing it any other way drops the draft.
+  Future<void> _openEditor(int i) async {
     setState(() {
-      _meal = _meal.copyWith(items: items);
+      _editing = i;
+      _draft = _meal.items[i];
+      _grams = false;
+    });
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (sheet) => StatefulBuilder(
+        builder: (_, set) {
+          _sheetSet = set;
+          if (_draft == null || _editing != i) return const SizedBox.shrink();
+          return _sheetBody(i, sheet);
+        },
+      ),
+    );
+    _sheetSet = null;
+    if (!mounted) return;
+    setState(() {
       _editing = null;
       _draft = null;
       _grams = false;
     });
   }
 
-  Future<void> _confirmDelete(int i) async {
+  void _saveItem(int i, BuildContext sheet) {
+    final items = List.of(_meal.items)..[i] = _draft!;
+    setState(() => _meal = _meal.copyWith(items: items));
+    Navigator.of(sheet).pop();
+  }
+
+  Future<void> _confirmDelete(int i, BuildContext sheet) async {
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -112,10 +144,12 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         ],
       ),
     );
-    if (ok == true && mounted) _deleteItem(i);
+    if (ok != true || !mounted) return;
+    _deleteItem(i);
+    if (sheet.mounted) Navigator.of(sheet).pop();
   }
 
-  void _setDraft(MealItem item) => setState(() => _draft = item);
+  void _setDraft(MealItem item) => _update(() => _draft = item);
 
   void _deleteItem(int i) {
     final items = List.of(_meal.items)..removeAt(i);
@@ -315,7 +349,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         ),
       ],
       selected: {useGrams},
-      onSelectionChanged: (s) => setState(() => _grams = s.first),
+      onSelectionChanged: (s) => _update(() => _grams = s.first),
     ),
   );
 
@@ -358,197 +392,220 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     );
   }
 
-  Widget _expanded(int i) {
+  Widget _sheetBody(int i, BuildContext sheet) {
     final theme = Theme.of(context);
     final item = _draft!;
     final useGrams = _grams && item.gramsPerPortion > 0;
-    return Column(
-      children: [
-        if (item.gramsPerPortion > 0) ...[
-          _unitSwitch(useGrams),
-          const SizedBox(height: Space.lg),
-        ],
-        // A Wrap-free row: 48 + 120 + 48 plus gaps fits 320 dp inside the
-        // card; the number shrinks (Flexible) before anything overflows.
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _roundButton(
-              Key('item-dec-$i'),
-              Icons.remove,
-              'Less',
-              () => _nudge(-1),
-            ),
-            const SizedBox(width: Space.sm),
-            Flexible(
-              child: SizedBox(
-                width: 120,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    useGrams
-                        ? _NumberField(
-                            fieldKey: Key('item-grams-$i'),
-                            value: item.grams,
-                            decimals: 1,
-                            style: theme.textTheme.headlineMedium,
-                            onValid: (v) => _setDraft(item.withGrams(v)),
-                          )
-                        : _NumberField(
-                            fieldKey: Key('item-qty-$i'),
-                            value: item.quantity,
-                            decimals: 2,
-                            style: theme.textTheme.headlineMedium,
-                            onValid: (v) => _setDraft(item.withQuantity(v)),
-                          ),
-                    Text(
-                      useGrams
-                          ? 'grams'
-                          : '${item.unitLabel} of ${item.food.toLowerCase()}',
-                      key: Key('item-unit-caption-$i'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant,
-                      ),
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(
+        Space.page,
+        0,
+        Space.page,
+        Space.lg + MediaQuery.viewInsetsOf(sheet).bottom,
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: Space.lg),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    item.food,
+                    key: Key('sheet-title-$i'),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleLarge,
+                  ),
+                ),
+                const SizedBox(width: Space.md),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '${fmtKcal(item.kcal)} kcal',
+                      key: Key('sheet-kcal-$i'),
+                      style: theme.textTheme.titleLarge,
                     ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
-            const SizedBox(width: Space.sm),
-            _roundButton(
-              Key('item-inc-$i'),
-              Icons.add,
-              'More',
-              () => _nudge(1),
-            ),
+          ),
+          if (item.gramsPerPortion > 0) ...[
+            _unitSwitch(useGrams),
+            const SizedBox(height: Space.lg),
           ],
-        ),
-        const SizedBox(height: Space.sm),
-        _slider(i),
-        const SizedBox(height: Space.sm),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: Space.sm,
-          runSpacing: Space.sm,
-          children: [
-            _macroChip(
-              'item-macro-p-$i',
-              'P',
-              item.proteinG,
-              MacroColors.protein,
-            ),
-            _macroChip('item-macro-c-$i', 'C', item.carbsG, MacroColors.carbs),
-            _macroChip('item-macro-f-$i', 'F', item.fatG, MacroColors.fat),
-          ],
-        ),
-        const SizedBox(height: Space.lg),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: TextButton(
-                key: Key('item-delete-$i'),
-                style: TextButton.styleFrom(
-                  foregroundColor: theme.colorScheme.error,
-                  minimumSize: const Size(0, 48),
-                ),
-                onPressed: () => _confirmDelete(i),
-                child: const Text('Delete'),
-              ),
-            ),
-            FilledButton(
-              key: Key('item-save-$i'),
-              style: FilledButton.styleFrom(
-                minimumSize: const Size(88, 48),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(Radii.field),
-                ),
-              ),
-              onPressed: () => _saveItem(i),
-              child: const Text('Save'),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-
-  Widget _itemCard(int i) {
-    final theme = Theme.of(context);
-    final item = _meal.items[i];
-    final open = _editing == i && _draft != null;
-    // The open card shows the draft, like the macro chips; totals wait for Save.
-    final shown = open ? _draft! : item;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: Space.md),
-      child: Card(
-        margin: EdgeInsets.zero,
-        color: open ? theme.colorScheme.secondaryContainer : null,
-        child: Padding(
-          padding: open
-              ? const EdgeInsets.all(Space.lg)
-              : const EdgeInsets.fromLTRB(Space.md, Space.xs, 0, Space.sm),
-          child: Column(
+          // A Wrap-free row: 48 + 120 + 48 plus gaps fits 320 dp inside the
+          // card; the number shrinks (Flexible) before anything overflows.
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              InkWell(
-                key: Key('item-$i'),
-                borderRadius: BorderRadius.circular(Radii.field),
-                onTap: () => _toggle(i),
-                child: Padding(
-                  padding: open
-                      ? const EdgeInsets.only(bottom: Space.lg)
-                      : const EdgeInsets.fromLTRB(
-                          0,
-                          Space.sm,
-                          Space.md,
-                          Space.sm,
-                        ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              _roundButton(
+                Key('item-dec-$i'),
+                Icons.remove,
+                'Less',
+                () => _nudge(-1),
+              ),
+              const SizedBox(width: Space.sm),
+              Flexible(
+                child: SizedBox(
+                  width: 120,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Text(
-                          item.food,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.titleMedium,
-                        ),
-                      ),
-                      const SizedBox(width: Space.md),
-                      // Flexible + scaleDown: big kcal at large text sizes
-                      // shrinks instead of pushing the name out of the row.
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerRight,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                '${fmtKcal(shown.kcal)} kcal',
-                                key: Key('item-kcal-$i'),
-                                style: open
-                                    ? theme.textTheme.titleLarge
-                                    : theme.textTheme.titleSmall,
-                              ),
-                              if (!open)
-                                Text(
-                                  '${fmtGrams(item.grams)} g',
-                                  style: theme.textTheme.bodySmall,
-                                ),
-                            ],
-                          ),
+                      useGrams
+                          ? _NumberField(
+                              fieldKey: Key('item-grams-$i'),
+                              value: item.grams,
+                              decimals: 1,
+                              style: theme.textTheme.headlineMedium,
+                              onValid: (v) => _setDraft(item.withGrams(v)),
+                            )
+                          : _NumberField(
+                              fieldKey: Key('item-qty-$i'),
+                              value: item.quantity,
+                              decimals: 2,
+                              style: theme.textTheme.headlineMedium,
+                              onValid: (v) => _setDraft(item.withQuantity(v)),
+                            ),
+                      Text(
+                        useGrams
+                            ? 'grams'
+                            : '${item.unitLabel} of ${item.food.toLowerCase()}',
+                        key: Key('item-unit-caption-$i'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-              if (open) _expanded(i),
+              const SizedBox(width: Space.sm),
+              _roundButton(
+                Key('item-inc-$i'),
+                Icons.add,
+                'More',
+                () => _nudge(1),
+              ),
             ],
+          ),
+          const SizedBox(height: Space.sm),
+          _slider(i),
+          const SizedBox(height: Space.sm),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: Space.sm,
+            runSpacing: Space.sm,
+            children: [
+              _macroChip(
+                'item-macro-p-$i',
+                'P',
+                item.proteinG,
+                MacroColors.protein,
+              ),
+              _macroChip(
+                'item-macro-c-$i',
+                'C',
+                item.carbsG,
+                MacroColors.carbs,
+              ),
+              _macroChip('item-macro-f-$i', 'F', item.fatG, MacroColors.fat),
+            ],
+          ),
+          const SizedBox(height: Space.lg),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: TextButton(
+                  key: Key('item-delete-$i'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: theme.colorScheme.error,
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () => _confirmDelete(i, sheet),
+                  child: const Text('Delete'),
+                ),
+              ),
+              FilledButton(
+                key: Key('item-save-$i'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(88, 48),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(Radii.field),
+                  ),
+                ),
+                onPressed: () => _saveItem(i, sheet),
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _itemCard(int i) {
+    final theme = Theme.of(context);
+    final item = _meal.items[i];
+    // While the sheet is open the row shows the draft too, like the sheet.
+    final shown = _editing == i && _draft != null ? _draft! : item;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: Space.sm),
+      child: Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('item-$i'),
+          onTap: () => _openEditor(i),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: Space.lg,
+              vertical: Space.md,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        item.food,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      Text(
+                        '${fmtGrams(shown.grams)} g',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Space.md),
+                // Flexible + scaleDown: big kcal at large text sizes shrinks
+                // instead of pushing the name out of the row.
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: Text(
+                      '${fmtKcal(shown.kcal)} kcal',
+                      key: Key('item-kcal-$i'),
+                      textAlign: TextAlign.right,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

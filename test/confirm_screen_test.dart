@@ -18,6 +18,13 @@ Future<void> expand(WidgetTester t, int i) async {
   await t.pumpAndSettle();
 }
 
+/// The item editor is a modal bottom sheet: tapping the scrim closes it
+/// without saving, like swiping it away.
+Future<void> dismissSheet(WidgetTester t) async {
+  await t.tapAt(const Offset(10, 10));
+  await t.pumpAndSettle();
+}
+
 Future<void> saveItem(WidgetTester t, int i) async {
   await t.tap(find.byKey(Key('item-save-$i')));
   await t.pumpAndSettle();
@@ -579,9 +586,21 @@ void main() {
       expect(find.byKey(const Key('quantity-slider')), findsNothing);
     });
 
-    testWidgets('tapping the card expands it', (tester) async {
+    testWidgets('tapping the card opens the editor in a bottom sheet', (
+      tester,
+    ) async {
       await h.pumpConfirm(tester, meal());
+      expect(find.byType(BottomSheet), findsNothing);
       await expand(tester, 0);
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(BottomSheet),
+          matching: find.byKey(const Key('item-save-0')),
+        ),
+        findsOneWidget,
+      );
+      expect(textOf(tester, 'sheet-title-0'), 'Rice');
 
       for (final k in _editorKeys) {
         expect(find.byKey(Key('$k-0')), findsOneWidget, reason: k);
@@ -602,16 +621,18 @@ void main() {
       expect(value(tester, 'item-grams-0'), 150);
     });
 
-    testWidgets('the header collapses it again', (tester) async {
+    testWidgets('tapping outside the sheet closes it', (tester) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
-      await expand(tester, 0);
+      await dismissSheet(tester);
       expect(find.byKey(const Key('item-save-0')), findsNothing);
+      expect(find.byType(BottomSheet), findsNothing);
     });
 
-    testWidgets('only one card is expanded at a time', (tester) async {
+    testWidgets('only one editor is open at a time', (tester) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
+      await dismissSheet(tester);
       await expand(tester, 1);
 
       expect(find.byKey(const Key('item-save-0')), findsNothing);
@@ -712,25 +733,29 @@ void main() {
       });
     }
 
-    testWidgets('tapping another card discards the draft', (tester) async {
+    testWidgets('closing the sheet for another item discards the draft', (
+      tester,
+    ) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
       await tester.tap(find.byKey(const Key('item-inc-0')));
       await tester.pumpAndSettle();
+      await dismissSheet(tester);
       await expand(tester, 1);
 
       expect(textOf(tester, 'item-kcal-0'), contains('200'));
       expect(textOf(tester, 'total-kcal'), contains('365'));
+      await dismissSheet(tester);
       await expand(tester, 0);
       expect(value(tester, 'item-qty-0'), 1);
     });
 
-    testWidgets('tapping the header again discards the draft', (tester) async {
+    testWidgets('closing the sheet discards the draft', (tester) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
       await tester.tap(find.byKey(const Key('item-inc-0')));
       await tester.pumpAndSettle();
-      await expand(tester, 0);
+      await dismissSheet(tester);
       await expand(tester, 0);
 
       expect(value(tester, 'item-qty-0'), 1);
@@ -742,6 +767,7 @@ void main() {
       await expand(tester, 0);
       await tester.tap(find.byKey(const Key('item-inc-0')));
       await tester.pumpAndSettle();
+      await dismissSheet(tester);
       await tester.tap(find.byKey(const Key('save-button')));
       await tester.pumpAndSettle();
 
@@ -842,14 +868,19 @@ void main() {
       expect(textOf(tester, 'slider-max-0'), '500 g');
     });
 
-    testWidgets('header shows the whole kcal big while open', (tester) async {
+    testWidgets('sheet header shows the whole kcal big and follows the draft', (
+      tester,
+    ) async {
       await open(tester);
-      final t = tester.widget<Text>(find.byKey(const Key('item-kcal-0')));
+      final t = tester.widget<Text>(find.byKey(const Key('sheet-kcal-0')));
       final big = Theme.of(
-        tester.element(find.byKey(const Key('item-kcal-0'))),
+        tester.element(find.byKey(const Key('sheet-kcal-0'))),
       ).textTheme.titleLarge!.fontSize;
       expect(t.style!.fontSize, big);
       expect(t.data, '200 kcal');
+      await tester.tap(find.byKey(const Key('item-inc-0')));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'sheet-kcal-0'), '300 kcal');
     });
 
     testWidgets('live macro chips follow the draft', (tester) async {
