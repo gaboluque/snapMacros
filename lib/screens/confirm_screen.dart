@@ -401,7 +401,13 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         Space.page,
         0,
         Space.page,
-        Space.lg + MediaQuery.viewInsetsOf(sheet).bottom,
+        // Clear the system nav bar, or the keyboard when it is up (the sheet
+        // does not pad the bottom itself; the content scrolls above it).
+        Space.lg +
+            math.max(
+              MediaQuery.viewPaddingOf(sheet).bottom,
+              MediaQuery.viewInsetsOf(sheet).bottom,
+            ),
       ),
       child: Column(
         children: [
