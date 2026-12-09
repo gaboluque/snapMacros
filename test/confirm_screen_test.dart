@@ -41,13 +41,17 @@ Future<void> discardViaMenu(WidgetTester t) async {
   await t.pumpAndSettle();
 }
 
+Future<void> unit(WidgetTester t, {required bool grams}) async {
+  await t.tap(find.byKey(Key(grams ? 'unit-grams' : 'unit-portions')));
+  await t.pumpAndSettle();
+}
+
 TextField field(WidgetTester t, String key) =>
     t.widget<TextField>(find.byKey(Key(key)));
 double value(WidgetTester t, String key) =>
     double.parse(field(t, key).controller!.text);
 
 const _editorKeys = [
-  'item-grams',
   'item-qty',
   'item-inc',
   'item-dec',
@@ -220,7 +224,9 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(value(tester, 'item-grams-0'), 250);
+        await unit(tester, grams: false);
         expect(value(tester, 'item-qty-0'), closeTo(1.67, 0.01));
+        await unit(tester, grams: true);
         expect(slider(tester).value, 250);
         // Still a draft until the item is saved.
         expect(textOf(tester, 'total-kcal'), contains('365'));
@@ -230,7 +236,7 @@ void main() {
         await toGrams(tester, meal());
         await tester.tap(find.byKey(const Key('item-inc-0')));
         await tester.pumpAndSettle();
-        expect(slider(tester).value, 187.5);
+        expect(slider(tester).value, closeTo(155, 0.001));
       });
 
       testWidgets('portions mode keeps its own range', (tester) async {
@@ -580,6 +586,7 @@ void main() {
       for (final k in _editorKeys) {
         expect(find.byKey(Key('$k-0')), findsOneWidget, reason: k);
       }
+      expect(find.byKey(const Key('unit-switch')), findsOneWidget);
       for (final k in _editorKeys) {
         expect(find.byKey(Key('$k-1')), findsNothing, reason: '$k-1');
       }
@@ -590,8 +597,9 @@ void main() {
     testWidgets('shows the grams and quantity of the item', (tester) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
-      expect(value(tester, 'item-grams-0'), 150);
       expect(value(tester, 'item-qty-0'), 1);
+      await unit(tester, grams: true);
+      expect(value(tester, 'item-grams-0'), 150);
     });
 
     testWidgets('the header collapses it again', (tester) async {
@@ -613,9 +621,11 @@ void main() {
     testWidgets('editing grams is a draft until Save', (tester) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
+      await unit(tester, grams: true);
       await tester.enterText(find.byKey(const Key('item-grams-0')), '300');
       await tester.pumpAndSettle();
 
+      await unit(tester, grams: false);
       expect(value(tester, 'item-qty-0'), 2);
       expect(textOf(tester, 'item-kcal-0'), contains('200'));
       expect(textOf(tester, 'total-kcal'), contains('365'));
@@ -636,6 +646,7 @@ void main() {
         await expand(tester, 0);
         await tester.enterText(find.byKey(const Key('item-qty-0')), '1.5');
         await tester.pumpAndSettle();
+        await unit(tester, grams: true);
         expect(value(tester, 'item-grams-0'), 225);
         expect(textOf(tester, 'total-kcal'), contains('365'));
 
@@ -645,25 +656,27 @@ void main() {
       },
     );
 
-    testWidgets('the steppers move a quarter portion in the draft', (
+    testWidgets('the steppers move half a portion in the draft', (
       tester,
     ) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
       await tester.tap(find.byKey(const Key('item-inc-0')));
       await tester.pumpAndSettle();
-      expect(value(tester, 'item-qty-0'), 1.25);
-      expect(value(tester, 'item-grams-0'), closeTo(187.5, 1));
+      expect(value(tester, 'item-qty-0'), 1.5);
+      await unit(tester, grams: true);
+      expect(value(tester, 'item-grams-0'), closeTo(225, 1));
+      await unit(tester, grams: false);
       expect(textOf(tester, 'item-kcal-0'), contains('200'));
 
       await tester.tap(find.byKey(const Key('item-dec-0')));
       await tester.tap(find.byKey(const Key('item-dec-0')));
       await tester.pumpAndSettle();
-      expect(value(tester, 'item-qty-0'), 0.75);
+      expect(value(tester, 'item-qty-0'), 0.5);
 
       await saveItem(tester, 0);
-      expect(textOf(tester, 'item-kcal-0'), contains('150'));
-      expect(textOf(tester, 'total-kcal'), contains('315'));
+      expect(textOf(tester, 'item-kcal-0'), contains('100'));
+      expect(textOf(tester, 'total-kcal'), contains('265'));
     });
 
     testWidgets('- stops at the minimum step instead of reaching zero', (
@@ -684,11 +697,13 @@ void main() {
       ) async {
         await h.pumpConfirm(tester, meal());
         await expand(tester, 0);
+        await unit(tester, grams: true);
         await tester.enterText(find.byKey(const Key('item-grams-0')), bad);
         await tester.pumpAndSettle();
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pumpAndSettle();
         expect(value(tester, 'item-grams-0'), 150);
+        await unit(tester, grams: false);
         expect(value(tester, 'item-qty-0'), 1);
 
         await saveItem(tester, 0);
@@ -731,6 +746,143 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(h.repo.added.single.kcal, 365);
+    });
+  });
+
+  group('item editor layout', () {
+    Future<void> open(WidgetTester tester, [Meal? m]) async {
+      await h.pumpConfirm(tester, m ?? meal());
+      await expand(tester, 0);
+    }
+
+    Future<void> toGrams(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('unit-grams')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('unit switch is one two-segment control', (tester) async {
+      await open(tester);
+      final sw = tester.widget<SegmentedButton<bool>>(
+        find.byKey(const Key('unit-switch')),
+      );
+      expect(sw.segments.length, 2);
+      expect(find.text('Portions'), findsOneWidget);
+      expect(find.text('Grams'), findsOneWidget);
+      expect(find.byType(ChoiceChip), findsNothing);
+    });
+
+    testWidgets('the big number shows one unit at a time with a caption', (
+      tester,
+    ) async {
+      await open(tester);
+      expect(find.byKey(const Key('item-qty-0')), findsOneWidget);
+      expect(find.byKey(const Key('item-grams-0')), findsNothing);
+      expect(textOf(tester, 'item-unit-caption-0'), 'bowl of rice');
+      expect(tester.getSize(find.byKey(const Key('item-qty-0'))).width, 120);
+
+      await toGrams(tester);
+      expect(find.byKey(const Key('item-qty-0')), findsNothing);
+      expect(value(tester, 'item-grams-0'), 150);
+      expect(textOf(tester, 'item-unit-caption-0'), 'grams');
+    });
+
+    testWidgets('switching units keeps the amount equivalent', (tester) async {
+      await open(tester);
+      await toGrams(tester);
+      await tester.enterText(find.byKey(const Key('item-grams-0')), '300');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('unit-portions')));
+      await tester.pumpAndSettle();
+      expect(value(tester, 'item-qty-0'), 2);
+    });
+
+    testWidgets('round 48 px tonal buttons step 0.5 portion', (tester) async {
+      await open(tester);
+      expect(
+        tester.getSize(find.byKey(const Key('item-inc-0'))),
+        const Size(48, 48),
+      );
+      expect(
+        tester.getSize(find.byKey(const Key('item-dec-0'))),
+        const Size(48, 48),
+      );
+      await tester.tap(find.byKey(const Key('item-inc-0')));
+      await tester.pumpAndSettle();
+      expect(value(tester, 'item-qty-0'), 1.5);
+    });
+
+    testWidgets('in grams the buttons step 5 g and stop at 5 g', (
+      tester,
+    ) async {
+      await open(tester);
+      await toGrams(tester);
+      await tester.tap(find.byKey(const Key('item-inc-0')));
+      await tester.pumpAndSettle();
+      expect(value(tester, 'item-grams-0'), 155);
+      for (var n = 0; n < 40; n++) {
+        await tester.tap(find.byKey(const Key('item-dec-0')));
+      }
+      await tester.pumpAndSettle();
+      expect(value(tester, 'item-grams-0'), 5);
+    });
+
+    testWidgets('slider is plain, thick, with min and max labels', (
+      tester,
+    ) async {
+      await open(tester);
+      final theme = SliderTheme.of(
+        tester.element(find.byKey(const Key('quantity-slider'))),
+      );
+      expect(theme.trackHeight, 6);
+      expect(theme.tickMarkShape, SliderTickMarkShape.noTickMark);
+      expect(textOf(tester, 'slider-min-0'), '0.25');
+      expect(textOf(tester, 'slider-max-0'), '4');
+      await toGrams(tester);
+      expect(textOf(tester, 'slider-min-0'), '5 g');
+      expect(textOf(tester, 'slider-max-0'), '500 g');
+    });
+
+    testWidgets('header shows the whole kcal big while open', (tester) async {
+      await open(tester);
+      final t = tester.widget<Text>(find.byKey(const Key('item-kcal-0')));
+      final big = Theme.of(
+        tester.element(find.byKey(const Key('item-kcal-0'))),
+      ).textTheme.titleLarge!.fontSize;
+      expect(t.style!.fontSize, big);
+      expect(t.data, '200 kcal');
+    });
+
+    testWidgets('live macro chips follow the draft', (tester) async {
+      await open(tester);
+      expect(textOf(tester, 'item-macro-p-0'), 'P 4 g');
+      expect(textOf(tester, 'item-macro-c-0'), 'C 44 g');
+      expect(textOf(tester, 'item-macro-f-0'), 'F 0.5 g');
+      await tester.tap(find.byKey(const Key('item-inc-0')));
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'item-macro-p-0'), 'P 6 g');
+      expect(textOf(tester, 'item-macro-c-0'), 'C 66 g');
+      // Header kcal and totals stay on the saved item until Save.
+      expect(textOf(tester, 'item-kcal-0'), '200 kcal');
+    });
+
+    testWidgets('footer: error-coloured text Delete, 48 px filled Save', (
+      tester,
+    ) async {
+      await open(tester);
+      final del = tester.widget<TextButton>(
+        find.byKey(const Key('item-delete-0')),
+      );
+      final scheme = Theme.of(
+        tester.element(find.byKey(const Key('item-delete-0'))),
+      ).colorScheme;
+      expect(del.style!.foregroundColor!.resolve({}), scheme.error);
+      final save = find.byKey(const Key('item-save-0'));
+      expect(tester.widget(save), isA<FilledButton>());
+      expect(tester.getSize(save).height, 48);
+      expect(
+        tester.getTopLeft(find.byKey(const Key('item-delete-0'))).dx,
+        lessThan(tester.getTopLeft(save).dx),
+      );
     });
   });
 

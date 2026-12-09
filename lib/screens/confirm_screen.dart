@@ -38,6 +38,7 @@ class ConfirmScreen extends ConsumerStatefulWidget {
 
 class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   static const _step = 0.25;
+  static const _portionButtonStep = 0.5;
   static const _gramStep = 5.0;
 
   /// Null when there is no photo to show or re-send.
@@ -211,13 +212,30 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   static double _ceilToStep(double v) => _ceilTo(v, _step);
   static double _ceilTo(double v, double step) => (v / step).ceil() * step;
 
-  void _nudge(double delta) {
+  /// Buttons move 0.5 portion or 5 g, never below the slider minimum:
+  /// removing an item is the delete button's job.
+  void _nudge(double direction) {
     final item = _draft!;
-    // Never reach 0: removing an item is the delete button's job.
-    _setDraft(item.withQuantity(math.max(_step, item.quantity + delta)));
+    final useGrams = _grams && item.gramsPerPortion > 0;
+    _setDraft(
+      useGrams
+          ? item.withGrams(
+              math.max(_gramStep, item.grams + direction * _gramStep),
+            )
+          : item.withQuantity(
+              math.max(_step, item.quantity + direction * _portionButtonStep),
+            ),
+    );
+  }
+
+  /// 0.25 -> "0.25", 4 -> "4": slider ends are exact, unlike [fmt].
+  static String _plain(double v) {
+    final s = v.toStringAsFixed(2);
+    return s.replaceFirst(RegExp(r'\.?0+$'), '');
   }
 
   Widget _slider(int i) {
+    final theme = Theme.of(context);
     final item = _draft!;
     final perPortion = item.gramsPerPortion;
     final useGrams = _grams && perPortion > 0;
@@ -237,117 +255,220 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final min = useGrams ? _gramStep : _step;
     final max = useGrams ? maxGrams : maxPortions;
     final current = useGrams ? item.grams : item.quantity;
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    String end(double v) => useGrams ? '${fmtGrams(v)} g' : _plain(v);
     return Column(
       children: [
-        Slider(
-          key: const Key('quantity-slider'),
-          min: min,
-          max: max,
-          divisions: divisions,
-          value: current.clamp(min, max),
-          label: useGrams
-              ? '${fmt(current)} g'
-              : '${fmt(current)} ${item.unitLabel}',
-          onChanged: (v) =>
-              _setDraft(useGrams ? item.withGrams(v) : item.withQuantity(v)),
+        SliderTheme(
+          data: SliderTheme.of(context).copyWith(
+            trackHeight: 6,
+            tickMarkShape: SliderTickMarkShape.noTickMark,
+          ),
+          child: Slider(
+            key: const Key('quantity-slider'),
+            min: min,
+            max: max,
+            divisions: divisions,
+            value: current.clamp(min, max),
+            label: useGrams
+                ? '${fmt(current)} g'
+                : '${fmt(current)} ${item.unitLabel}',
+            onChanged: (v) =>
+                _setDraft(useGrams ? item.withGrams(v) : item.withQuantity(v)),
+          ),
         ),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          children: [
-            ChoiceChip(
-              key: const Key('unit-portions'),
-              label: const Text('portions'),
-              selected: !useGrams,
-              onSelected: (_) => setState(() => _grams = false),
-            ),
-            if (perPortion > 0)
-              ChoiceChip(
-                key: const Key('unit-grams'),
-                label: const Text('grams'),
-                selected: useGrams,
-                onSelected: (_) => setState(() => _grams = true),
-              ),
-          ],
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(end(min), key: Key('slider-min-$i'), style: muted),
+              Text(end(max), key: Key('slider-max-$i'), style: muted),
+            ],
+          ),
         ),
       ],
+    );
+  }
+
+  Widget _unitSwitch(bool useGrams) => SizedBox(
+    width: double.infinity,
+    child: SegmentedButton<bool>(
+      key: const Key('unit-switch'),
+      showSelectedIcon: false,
+      segments: [
+        ButtonSegment(
+          value: false,
+          label: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('Portions', key: const Key('unit-portions')),
+          ),
+        ),
+        ButtonSegment(
+          value: true,
+          label: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text('Grams', key: const Key('unit-grams')),
+          ),
+        ),
+      ],
+      selected: {useGrams},
+      onSelectionChanged: (s) => setState(() => _grams = s.first),
+    ),
+  );
+
+  Widget _roundButton(Key key, IconData icon, String tip, VoidCallback onTap) =>
+      IconButton.filledTonal(
+        key: key,
+        style: IconButton.styleFrom(
+          fixedSize: const Size(48, 48),
+          minimumSize: const Size(48, 48),
+          padding: EdgeInsets.zero,
+        ),
+        icon: Icon(icon),
+        tooltip: tip,
+        onPressed: onTap,
+      );
+
+  Widget _macroChip(String key, String letter, double g, Color color) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: Space.md,
+        vertical: Space.xs,
+      ),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(Radii.field),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MacroDot(color),
+          const SizedBox(width: 6),
+          Text(
+            '$letter ${fmtGrams(g)} g',
+            key: Key(key),
+            style: theme.textTheme.labelLarge,
+          ),
+        ],
+      ),
     );
   }
 
   Widget _expanded(int i) {
     final theme = Theme.of(context);
     final item = _draft!;
+    final useGrams = _grams && item.gramsPerPortion > 0;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(right: Space.md),
-          // A Wrap, not a Row: at 320 dp or large text the fixed-width fields
-          // plus buttons do not fit on one line.
-          child: Wrap(
-            spacing: 6,
-            runSpacing: Space.sm,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              IconButton.filledTonal(
-                key: Key('item-dec-$i'),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.remove),
-                tooltip: 'Less',
-                onPressed: () => _nudge(-_step),
-              ),
-              SizedBox(
-                width: 64,
-                child: _NumberField(
-                  fieldKey: Key('item-qty-$i'),
-                  value: item.quantity,
-                  decimals: 2,
-                  onValid: (v) => _setDraft(item.withQuantity(v)),
-                ),
-              ),
-              IconButton.filledTonal(
-                key: Key('item-inc-$i'),
-                visualDensity: VisualDensity.compact,
-                icon: const Icon(Icons.add),
-                tooltip: 'More',
-                onPressed: () => _nudge(_step),
-              ),
-              Text(
-                item.unitLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall,
-              ),
-              SizedBox(
-                width: 76,
-                child: _NumberField(
-                  fieldKey: Key('item-grams-$i'),
-                  value: item.grams,
-                  decimals: 1,
-                  suffix: 'g',
-                  onValid: (v) => _setDraft(item.withGrams(v)),
-                ),
-              ),
-            ],
-          ),
-        ),
-        _slider(i),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
+        if (item.gramsPerPortion > 0) ...[
+          _unitSwitch(useGrams),
+          const SizedBox(height: Space.lg),
+        ],
+        // A Wrap-free row: 48 + 120 + 48 plus gaps fits 320 dp inside the
+        // card; the number shrinks (Flexible) before anything overflows.
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            TextButton.icon(
-              key: Key('item-delete-$i'),
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Delete'),
-              onPressed: () => _confirmDelete(i),
+            _roundButton(
+              Key('item-dec-$i'),
+              Icons.remove,
+              'Less',
+              () => _nudge(-1),
             ),
-            Padding(
-              padding: const EdgeInsets.only(right: Space.md),
-              child: FilledButton(
-                key: Key('item-save-$i'),
-                onPressed: () => _saveItem(i),
-                child: const Text('Save'),
+            const SizedBox(width: Space.sm),
+            Flexible(
+              child: SizedBox(
+                width: 120,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    useGrams
+                        ? _NumberField(
+                            fieldKey: Key('item-grams-$i'),
+                            value: item.grams,
+                            decimals: 1,
+                            style: theme.textTheme.headlineMedium,
+                            onValid: (v) => _setDraft(item.withGrams(v)),
+                          )
+                        : _NumberField(
+                            fieldKey: Key('item-qty-$i'),
+                            value: item.quantity,
+                            decimals: 2,
+                            style: theme.textTheme.headlineMedium,
+                            onValid: (v) => _setDraft(item.withQuantity(v)),
+                          ),
+                    Text(
+                      useGrams
+                          ? 'grams'
+                          : '${item.unitLabel} of ${item.food.toLowerCase()}',
+                      key: Key('item-unit-caption-$i'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
               ),
+            ),
+            const SizedBox(width: Space.sm),
+            _roundButton(
+              Key('item-inc-$i'),
+              Icons.add,
+              'More',
+              () => _nudge(1),
+            ),
+          ],
+        ),
+        const SizedBox(height: Space.sm),
+        _slider(i),
+        const SizedBox(height: Space.sm),
+        Wrap(
+          alignment: WrapAlignment.center,
+          spacing: Space.sm,
+          runSpacing: Space.sm,
+          children: [
+            _macroChip(
+              'item-macro-p-$i',
+              'P',
+              item.proteinG,
+              MacroColors.protein,
+            ),
+            _macroChip('item-macro-c-$i', 'C', item.carbsG, MacroColors.carbs),
+            _macroChip('item-macro-f-$i', 'F', item.fatG, MacroColors.fat),
+          ],
+        ),
+        const SizedBox(height: Space.lg),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Flexible(
+              child: TextButton(
+                key: Key('item-delete-$i'),
+                style: TextButton.styleFrom(
+                  foregroundColor: theme.colorScheme.error,
+                  minimumSize: const Size(0, 48),
+                ),
+                onPressed: () => _confirmDelete(i),
+                child: const Text('Delete'),
+              ),
+            ),
+            FilledButton(
+              key: Key('item-save-$i'),
+              style: FilledButton.styleFrom(
+                minimumSize: const Size(88, 48),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(Radii.field),
+                ),
+              ),
+              onPressed: () => _saveItem(i),
+              child: const Text('Save'),
             ),
           ],
         ),
@@ -365,7 +486,9 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         margin: EdgeInsets.zero,
         color: open ? theme.colorScheme.secondaryContainer : null,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, 0, Space.sm),
+          padding: open
+              ? const EdgeInsets.all(Space.lg)
+              : const EdgeInsets.fromLTRB(Space.md, Space.xs, 0, Space.sm),
           child: Column(
             children: [
               InkWell(
@@ -373,12 +496,14 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                 borderRadius: BorderRadius.circular(Radii.field),
                 onTap: () => _toggle(i),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    0,
-                    Space.sm,
-                    Space.md,
-                    Space.sm,
-                  ),
+                  padding: open
+                      ? const EdgeInsets.only(bottom: Space.lg)
+                      : const EdgeInsets.fromLTRB(
+                          0,
+                          Space.sm,
+                          Space.md,
+                          Space.sm,
+                        ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -391,19 +516,30 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                         ),
                       ),
                       const SizedBox(width: Space.md),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(
-                            '${fmtKcal(item.kcal)} kcal',
-                            key: Key('item-kcal-$i'),
-                            style: theme.textTheme.titleSmall,
+                      // Flexible + scaleDown: big kcal at large text sizes
+                      // shrinks instead of pushing the name out of the row.
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              Text(
+                                '${fmtKcal(item.kcal)} kcal',
+                                key: Key('item-kcal-$i'),
+                                style: open
+                                    ? theme.textTheme.titleLarge
+                                    : theme.textTheme.titleSmall,
+                              ),
+                              if (!open)
+                                Text(
+                                  '${fmtGrams(item.grams)} g',
+                                  style: theme.textTheme.bodySmall,
+                                ),
+                            ],
                           ),
-                          Text(
-                            '${fmtGrams(item.grams)} g',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
@@ -888,12 +1024,12 @@ class _NumberField extends StatefulWidget {
     required this.value,
     required this.decimals,
     required this.onValid,
-    this.suffix,
+    this.style,
   });
   final Key fieldKey;
   final double value;
   final int decimals;
-  final String? suffix;
+  final TextStyle? style;
   final ValueChanged<double> onValid;
 
   @override
@@ -944,9 +1080,9 @@ class _NumberFieldState extends State<_NumberField> {
     focusNode: _focus,
     keyboardType: const TextInputType.numberWithOptions(decimal: true),
     textAlign: TextAlign.center,
+    style: widget.style,
     decoration: InputDecoration(
       isDense: true,
-      suffixText: widget.suffix,
       contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
     ),
     onChanged: (t) {
