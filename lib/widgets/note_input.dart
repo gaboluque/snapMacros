@@ -16,12 +16,16 @@ class NoteInput extends ConsumerStatefulWidget {
     required this.micKey,
     this.hint,
     this.autofocus = false,
+    this.minLines = 2,
+    this.maxLines = 4,
   });
   final TextEditingController controller;
   final Key fieldKey;
   final Key micKey;
   final String? hint;
   final bool autofocus;
+  final int minLines;
+  final int maxLines;
 
   @override
   ConsumerState<NoteInput> createState() => _NoteInputState();
@@ -84,8 +88,8 @@ class _NoteInputState extends ConsumerState<NoteInput> {
           key: widget.fieldKey,
           controller: widget.controller,
           autofocus: widget.autofocus,
-          minLines: 2,
-          maxLines: 4,
+          minLines: widget.minLines,
+          maxLines: widget.maxLines,
           keyboardType: TextInputType.multiline,
           textCapitalization: TextCapitalization.sentences,
           decoration: InputDecoration(

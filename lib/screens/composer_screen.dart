@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../providers.dart';
 import '../services/photo_source.dart';
+import '../theme.dart';
 import '../widgets/note_input.dart';
 import 'analyze_screen.dart';
 
@@ -57,14 +58,14 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
 
   Widget _thumb() {
     final photo = _photo!;
-    return Stack(
-      key: const Key('composer-photo'),
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: SizedBox(
-            width: 120,
-            height: 120,
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Stack(
+        key: const Key('composer-photo'),
+        fit: StackFit.expand,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(Radii.card),
             child: Image.memory(
               photo,
               fit: BoxFit.cover,
@@ -73,62 +74,106 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
                   const ColoredBox(color: Colors.black12),
             ),
           ),
-        ),
-        Positioned(
-          top: 4,
-          right: 4,
-          child: IconButton.filled(
-            key: const Key('composer-photo-remove'),
-            visualDensity: VisualDensity.compact,
-            tooltip: 'Remove photo',
-            icon: const Icon(Icons.close, size: 18),
-            onPressed: () => setState(() => _photo = null),
+          Positioned(
+            top: Space.sm,
+            right: Space.sm,
+            child: IconButton.filled(
+              key: const Key('composer-photo-remove'),
+              visualDensity: VisualDensity.compact,
+              tooltip: 'Remove photo',
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: () => setState(() => _photo = null),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
+  Widget _photoButton(Key key, IconData icon, String label, VoidCallback tap) =>
+      Expanded(
+        child: FilledButton.tonalIcon(
+          key: key,
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(64, 56),
+            maximumSize: const Size(double.infinity, 56),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(Radii.field),
+            ),
+          ),
+          icon: Icon(icon),
+          label: Text(label),
+          onPressed: tap,
+        ),
+      );
+
+  // The body (not bottomNavigationBar) holds the Analyze bar: the Scaffold
+  // shrinks the body by the keyboard inset, a bottom bar would stay behind it.
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Log a meal')),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
+    body: Column(
       children: [
-        NoteInput(
-          controller: _text,
-          fieldKey: const Key('composer-field'),
-          micKey: const Key('composer-mic'),
-          hint: 'What did you eat? e.g. 200 g chicken, 1 tbsp oil',
-          autofocus: true,
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          children: [
-            ActionChip(
-              key: const Key('composer-camera'),
-              avatar: const Icon(Icons.photo_camera_outlined),
-              label: const Text('Camera'),
-              onPressed: () => _pick((s) => s.fromCamera()),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(
+              Space.page,
+              Space.sm,
+              Space.page,
+              Space.lg,
             ),
-            ActionChip(
-              key: const Key('composer-gallery'),
-              avatar: const Icon(Icons.photo_library_outlined),
-              label: const Text('Gallery'),
-              onPressed: () => _pick((s) => s.fromGallery()),
-            ),
-          ],
+            children: [
+              NoteInput(
+                controller: _text,
+                fieldKey: const Key('composer-field'),
+                micKey: const Key('composer-mic'),
+                hint: 'What did you eat? e.g. 200 g chicken, 1 tbsp oil',
+                autofocus: true,
+                minLines: 5,
+                maxLines: 10,
+              ),
+              const SizedBox(height: Space.lg),
+              Row(
+                children: [
+                  _photoButton(
+                    const Key('composer-camera'),
+                    Icons.photo_camera_outlined,
+                    'Camera',
+                    () => _pick((s) => s.fromCamera()),
+                  ),
+                  const SizedBox(width: Space.md),
+                  _photoButton(
+                    const Key('composer-gallery'),
+                    Icons.photo_library_outlined,
+                    'Gallery',
+                    () => _pick((s) => s.fromGallery()),
+                  ),
+                ],
+              ),
+              if (_photo != null) ...[
+                const SizedBox(height: Space.lg),
+                _thumb(),
+              ],
+            ],
+          ),
         ),
-        if (_photo != null) ...[
-          const SizedBox(height: 12),
-          Align(alignment: Alignment.centerLeft, child: _thumb()),
-        ],
-        const SizedBox(height: 24),
-        FilledButton(
-          key: const Key('composer-analyze'),
-          onPressed: _canAnalyze ? _analyze : null,
-          child: const Text('Analyze'),
+        SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(
+              Space.page,
+              Space.sm,
+              Space.page,
+              Space.lg,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('composer-analyze'),
+                onPressed: _canAnalyze ? _analyze : null,
+                child: const Text('Analyze'),
+              ),
+            ),
+          ),
         ),
       ],
     ),
