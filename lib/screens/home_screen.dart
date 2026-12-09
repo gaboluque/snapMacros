@@ -250,18 +250,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           children: [
             MacroDot(color),
             const SizedBox(width: Space.sm),
-            Flexible(
+            Expanded(
               child: Text(
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.labelLarge,
+                style: theme.textTheme.labelMedium,
               ),
             ),
-            const Spacer(),
             Text(
               '${fmtGrams(grams)} g',
               key: Key(key),
+              textAlign: TextAlign.right,
               style: theme.textTheme.labelLarge,
             ),
           ],
@@ -296,9 +296,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final kcalText = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
+        _SwapText(
           fmtKcal(kcal),
-          key: const Key('daily-total-kcal'),
+          textKey: const Key('daily-total-kcal'),
           style: theme.textTheme.headlineMedium,
         ),
         Text('kcal', style: theme.textTheme.labelMedium),
@@ -321,9 +321,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 strokeWidth: 10,
                 strokeCap: StrokeCap.round,
                 backgroundColor: theme.colorScheme.surfaceContainerHighest,
-                color: over
-                    ? theme.colorScheme.error
-                    : theme.colorScheme.primary,
+                color: theme.colorScheme.primary,
               ),
             ),
             child!,
@@ -352,9 +350,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                               ? '${fmtKcal(kcal - goal)} kcal over'
                               : '${fmtKcal(goal - kcal)} kcal left',
                           key: const Key('goal-remaining'),
-                          style: theme.textTheme.titleLarge?.copyWith(
-                            color: over ? theme.colorScheme.error : null,
-                          ),
+                          style: theme.textTheme.titleLarge,
                         ),
                         const SizedBox(height: Space.xs),
                         Text(
@@ -601,7 +597,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _totals(),
       const SizedBox(height: 12),
       if (_loaded && _meals.isEmpty) _empty(),
-      for (final m in _meals) ...[_tile(m), const SizedBox(height: Space.md)],
+      for (final m in _meals) ...[
+        _FadeIn(key: ValueKey('in-${m.id}'), child: _tile(m)),
+        const SizedBox(height: Space.md),
+      ],
     ],
   );
 
@@ -662,4 +661,39 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           : null,
     );
   }
+}
+
+/// Cross-fades a number when its text changes (150 ms).
+class _SwapText extends StatelessWidget {
+  const _SwapText(this.text, {required this.textKey, this.style});
+  final String text;
+  final Key textKey;
+  final TextStyle? style;
+
+  @override
+  Widget build(BuildContext context) => AnimatedSwitcher(
+    duration: const Duration(milliseconds: 150),
+    child: KeyedSubtree(
+      key: ValueKey(text),
+      child: Text(text, key: textKey, style: style),
+    ),
+  );
+}
+
+/// One-off 150 ms fade and slight slide when a list row first appears.
+class _FadeIn extends StatelessWidget {
+  const _FadeIn({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: const Duration(milliseconds: 150),
+    curve: Curves.easeOut,
+    builder: (_, t, child) => Opacity(
+      opacity: t,
+      child: Transform.translate(offset: Offset(0, 8 * (1 - t)), child: child),
+    ),
+    child: child,
+  );
 }
