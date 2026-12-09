@@ -63,6 +63,7 @@ MacroEstimator build(
   List<TokenUsage>? usages,
   Duration timeout = const Duration(seconds: 30),
   String? key = 'test-key',
+  FakeFoodStore? foods,
 }) => MacroEstimator(
   client: client,
   apiKey: () async => key,
@@ -70,7 +71,13 @@ MacroEstimator build(
   delay: (d) async => delays?.add(d),
   timeout: timeout,
   onUsage: (u) => usages?.add(u),
+  foods: foods,
 );
+
+String promptOf(http.Request r) => jsonDecode(r.body)['messages'][0]['content']
+    .where((b) => b['type'] == 'text')
+    .map((b) => b['text'])
+    .join('\n');
 
 void main() {
   group('request', () {
@@ -121,6 +128,73 @@ void main() {
       expect(text, contains('it was brown rice'));
       expect(text, contains('Rice'));
       expect(text, contains('Chicken'));
+    });
+  });
+
+  group('known foods block (AC6)', () {
+    Future<String> promptWith(
+      FakeFoodStore? foods, {
+      List<MealItem>? currentItems,
+    }) async {
+      late http.Request seen;
+      await build(
+        MockClient((r) async {
+          seen = r;
+          return ok();
+        }),
+        foods: foods,
+      ).estimate(photo, currentItems: currentItems);
+      return promptOf(seen);
+    }
+
+    test(
+      'lists each food compactly with the instruction to prefer them',
+      () async {
+        final foods = FakeFoodStore()
+          ..entries.addAll([
+            food(
+              name: 'oat porridge',
+              unit: 'bowl',
+              grams: 250,
+              kcal: 310,
+              protein: 9,
+              carbs: 52,
+              fat: 6,
+              corrected: true,
+            ),
+            food(name: 'rice', grams: 150, kcal: 200),
+          ]);
+        final text = await promptWith(foods);
+
+        expect(
+          text,
+          contains('Known foods (user-verified values per portion)'),
+        );
+        final line = text
+            .split('\n')
+            .firstWhere((l) => l.contains('oat porridge'));
+        for (final part in ['bowl', '250', '310', '9', '52', '6']) {
+          expect(line, contains(part));
+        }
+        expect(text.split('\n').where((l) => l.contains('rice')), hasLength(1));
+        expect(text.toLowerCase(), contains('prefer'));
+        expect(text.toLowerCase(), contains('new foods'));
+      },
+    );
+
+    test('is omitted when the store is empty', () async {
+      expect(await promptWith(FakeFoodStore()), isNot(contains('Known foods')));
+    });
+
+    test('is omitted when no store is configured', () async {
+      expect(await promptWith(null), isNot(contains('Known foods')));
+    });
+
+    test('is also sent on a re-analyze with a note', () async {
+      final foods = FakeFoodStore()..entries.add(food(name: 'oat porridge'));
+      final text = await promptWith(foods, currentItems: [rice()]);
+      expect(text, contains('Known foods (user-verified values per portion)'));
+      expect(text, contains('oat porridge'));
     });
   });
 

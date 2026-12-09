@@ -476,6 +476,23 @@ void main() {
     });
   });
 
+  group('food memory on save (AC4)', () {
+    testWidgets('Save hands the meal items to the food store', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('save-button')));
+      await tester.pumpAndSettle();
+
+      expect(h.foods.upserted.single.map((i) => i.food), ['Rice', 'Chicken']);
+    });
+
+    testWidgets('Discard stores nothing', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('discard-button')));
+      await tester.pumpAndSettle();
+      expect(h.foods.upserted, isEmpty);
+    });
+  });
+
   group('compact layout (AC4)', () {
     testWidgets('2 item cards are visible above Save at 412x800', (
       tester,

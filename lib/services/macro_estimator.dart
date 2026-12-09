@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import '../format.dart';
 import '../models/meal.dart';
 import 'food_store.dart';
 
@@ -107,7 +108,11 @@ class MacroEstimator {
     },
   };
 
-  static String _prompt(String? note, List<MealItem>? currentItems) {
+  static String _prompt(
+    String? note,
+    List<MealItem>? currentItems,
+    List<FoodEntry> known,
+  ) {
     final buffer = StringBuffer(
       'Estimate the nutrition for the meal in this photo. Identify each '
       'component and estimate its weight in grams, using plates, cutlery or '
@@ -123,12 +128,25 @@ class MacroEstimator {
         '${jsonEncode(currentItems.map((i) => i.toJson()).toList())}.',
       );
     }
+    if (known.isNotEmpty) {
+      buffer.write(
+        '\nKnown foods (user-verified values per portion):\n'
+        '${known.map(_foodLine).join('\n')}\n'
+        'Prefer these values when the photo shows the same food, and still '
+        'report any new foods you see.\n',
+      );
+    }
     final trimmed = note?.trim();
     buffer.write(
       ' User note: ${trimmed == null || trimmed.isEmpty ? 'none' : trimmed}',
     );
     return buffer.toString();
   }
+
+  static String _foodLine(FoodEntry f) =>
+      '- ${f.name}: 1 ${f.unitLabel} = ${fmt(f.gramsPerPortion)} g, '
+      '${fmt(f.kcal)} kcal, P ${fmt(f.proteinG)} / C ${fmt(f.carbsG)} / '
+      'F ${fmt(f.fatG)}';
 
   /// [currentItems] are the user's edited items, sent as context on
   /// "Re-analyze with a note".
@@ -137,6 +155,7 @@ class MacroEstimator {
     String? note,
     List<MealItem>? currentItems,
   }) async {
+    final known = await foods?.promptFoods() ?? const <FoodEntry>[];
     final response = await _send({
       'model': await model(),
       'max_tokens': 1024,
@@ -154,7 +173,7 @@ class MacroEstimator {
                 'data': base64Encode(jpegBytes),
               },
             },
-            {'type': 'text', 'text': _prompt(note, currentItems)},
+            {'type': 'text', 'text': _prompt(note, currentItems, known)},
           ],
         },
       ],

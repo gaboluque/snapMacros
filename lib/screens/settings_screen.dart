@@ -6,6 +6,7 @@ import '../providers.dart';
 import '../services/app_config.dart';
 import '../services/health_writer.dart';
 import '../services/macro_estimator.dart';
+import 'my_foods_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -296,6 +297,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 key: const Key('goal-save'),
                 onPressed: _saveGoal,
                 child: const Text('Save goal'),
+              ),
+            ]),
+            _section('Foods', [
+              Card(
+                clipBehavior: Clip.antiAlias,
+                child: ListTile(
+                  key: const Key('my-foods-tile'),
+                  title: const Text('My foods'),
+                  subtitle: const Text('Values Claude should reuse'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MyFoodsScreen(),
+                    ),
+                  ),
+                ),
               ),
             ]),
           ],

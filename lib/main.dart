@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'providers.dart';
 import 'screens/home_screen.dart';
 import 'services/app_config.dart';
+import 'services/food_store.dart';
 import 'services/health_platform.dart';
 import 'services/health_writer.dart';
 import 'services/macro_estimator.dart';
@@ -29,10 +30,12 @@ Future<void> main() async {
   final docs = await getApplicationDocumentsDirectory();
   final config = AppConfig(secure: const KeystoreSecureStore(), prefs: prefs);
 
+  final foods = FoodStore(prefs: prefs);
   final estimator = MacroEstimator(
     client: http.Client(),
     apiKey: config.apiKey,
     model: config.model,
+    foods: foods,
   );
 
   runApp(
@@ -48,6 +51,7 @@ Future<void> main() async {
           ),
         ),
         macroEstimatorProvider.overrideWithValue(estimator),
+        foodStoreProvider.overrideWithValue(foods),
         photoSourceProvider.overrideWithValue(ImagePickerPhotoSource()),
         speechInputProvider.overrideWithValue(DeviceSpeechInput()),
       ],

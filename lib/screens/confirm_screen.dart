@@ -168,11 +168,13 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
     final repo = ref.read(mealRepositoryProvider);
+    final foods = ref.read(foodStoreProvider);
     setState(() => _busy = true);
     try {
       final saved = widget.editing
           ? await repo.update(_meal)
           : await repo.add(_meal, thumbnailJpeg: widget.thumbnail);
+      await foods.upsertItems(_meal.items);
       messenger.showSnackBar(
         SnackBar(
           content: Text(

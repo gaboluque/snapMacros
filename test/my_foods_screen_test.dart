@@ -1,0 +1,159 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:snap_macros/screens/my_foods_screen.dart';
+
+import 'support/fakes.dart';
+import 'support/harness.dart';
+
+void main() {
+  late Harness h;
+  setUp(() async {
+    h = Harness();
+    await h.init();
+  });
+
+  Future<void> open(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(412, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await h.pump(tester, const MyFoodsScreen());
+  }
+
+  Future<void> type(WidgetTester t, String key, String text) async {
+    await t.enterText(find.byKey(Key(key)), text);
+    await t.pumpAndSettle();
+  }
+
+  String fieldText(WidgetTester t, String key) =>
+      t.widget<TextField>(find.byKey(Key(key))).controller!.text;
+
+  testWidgets('an empty store shows the empty state', (tester) async {
+    await open(tester);
+    expect(find.byKey(const Key('my-foods-empty')), findsOneWidget);
+    expect(find.textContaining('No foods yet'), findsOneWidget);
+  });
+
+  testWidgets('lists the stored foods and hides the empty state', (
+    tester,
+  ) async {
+    h.foods.entries.addAll([food(name: 'rice'), food(name: 'oat porridge')]);
+    await open(tester);
+
+    expect(find.byKey(const Key('my-foods-empty')), findsNothing);
+    expect(find.byKey(const Key('food-rice')), findsOneWidget);
+    expect(find.byKey(const Key('food-oat porridge')), findsOneWidget);
+  });
+
+  group('edit', () {
+    setUp(() {
+      h.foods.entries.add(
+        food(
+          name: 'rice',
+          grams: 150,
+          kcal: 200,
+          protein: 4,
+          carbs: 44,
+          fat: 0.5,
+        ),
+      );
+    });
+
+    testWidgets('tapping a food opens its values per portion', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-rice')));
+      await tester.pumpAndSettle();
+
+      expect(fieldText(tester, 'food-name'), 'rice');
+      expect(fieldText(tester, 'food-grams'), '150');
+      expect(fieldText(tester, 'food-kcal'), '200');
+      expect(fieldText(tester, 'food-protein'), '4');
+      expect(fieldText(tester, 'food-carbs'), '44');
+      expect(fieldText(tester, 'food-fat'), '0.5');
+    });
+
+    testWidgets('Save stores the edit and marks the food corrected', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-rice')));
+      await tester.pumpAndSettle();
+      await type(tester, 'food-name', 'Brown rice');
+      await type(tester, 'food-grams', '180');
+      await type(tester, 'food-kcal', '230');
+      await type(tester, 'food-protein', '5');
+      await type(tester, 'food-carbs', '48');
+      await type(tester, 'food-fat', '1.5');
+      await tester.tap(find.byKey(const Key('food-save')));
+      await tester.pumpAndSettle();
+
+      final e = h.foods.entries.single;
+      expect(e.name, 'brown rice');
+      expect(e.gramsPerPortion, 180);
+      expect(e.kcal, 230);
+      expect(e.proteinG, 5);
+      expect(e.carbsG, 48);
+      expect(e.fatG, 1.5);
+      expect(e.corrected, true);
+      expect(find.byKey(const Key('food-brown rice')), findsOneWidget);
+    });
+
+    for (final bad in ['', 'abc', '-3']) {
+      testWidgets('"$bad" in kcal is not saved', (tester) async {
+        await open(tester);
+        await tester.tap(find.byKey(const Key('food-rice')));
+        await tester.pumpAndSettle();
+        await type(tester, 'food-kcal', bad);
+        await tester.tap(find.byKey(const Key('food-save')));
+        await tester.pumpAndSettle();
+
+        expect(h.foods.entries.single.kcal, 200);
+        expect(h.foods.entries.single.corrected, false);
+      });
+    }
+
+    testWidgets('leaving the editor without Save discards the edit', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-rice')));
+      await tester.pumpAndSettle();
+      await type(tester, 'food-kcal', '999');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      expect(h.foods.entries.single.kcal, 200);
+      expect(h.foods.entries.single.corrected, false);
+    });
+  });
+
+  group('delete', () {
+    setUp(() => h.foods.entries.add(food(name: 'rice')));
+
+    testWidgets('asks first and Cancel keeps the food', (tester) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-delete-rice')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('delete-confirm')), findsOneWidget);
+      expect(h.foods.entries, hasLength(1));
+
+      await tester.tap(find.byKey(const Key('delete-cancel')));
+      await tester.pumpAndSettle();
+      expect(h.foods.entries, hasLength(1));
+      expect(find.byKey(const Key('food-rice')), findsOneWidget);
+    });
+
+    testWidgets('Confirm removes it and the empty state returns', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(find.byKey(const Key('food-delete-rice')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-confirm')));
+      await tester.pumpAndSettle();
+
+      expect(h.foods.entries, isEmpty);
+      expect(find.byKey(const Key('food-rice')), findsNothing);
+      expect(find.byKey(const Key('my-foods-empty')), findsOneWidget);
+    });
+  });
+}

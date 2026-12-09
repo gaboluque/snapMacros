@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snap_macros/screens/my_foods_screen.dart';
 import 'package:snap_macros/screens/settings_screen.dart';
 import 'package:snap_macros/services/app_config.dart';
 import 'package:snap_macros/services/health_writer.dart';
@@ -100,5 +101,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(await h.config.dailyGoalKcal(), isNull);
     });
+  });
+
+  testWidgets('My foods opens the stored foods list', (tester) async {
+    await h.init();
+    await h.pump(tester, const SettingsScreen());
+    await tester.ensureVisible(find.byKey(const Key('my-foods-tile')));
+    expect(find.text('My foods'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('my-foods-tile')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MyFoodsScreen), findsOneWidget);
   });
 }
