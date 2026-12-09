@@ -480,6 +480,8 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final theme = Theme.of(context);
     final item = _meal.items[i];
     final open = _editing == i && _draft != null;
+    // The open card shows the draft, like the macro chips; totals wait for Save.
+    final shown = open ? _draft! : item;
     return Padding(
       padding: const EdgeInsets.only(bottom: Space.md),
       child: Card(
@@ -526,7 +528,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                             crossAxisAlignment: CrossAxisAlignment.end,
                             children: [
                               Text(
-                                '${fmtKcal(item.kcal)} kcal',
+                                '${fmtKcal(shown.kcal)} kcal',
                                 key: Key('item-kcal-$i'),
                                 style: open
                                     ? theme.textTheme.titleLarge

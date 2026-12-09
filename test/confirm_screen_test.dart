@@ -627,7 +627,7 @@ void main() {
 
       await unit(tester, grams: false);
       expect(value(tester, 'item-qty-0'), 2);
-      expect(textOf(tester, 'item-kcal-0'), contains('200'));
+      expect(textOf(tester, 'item-kcal-0'), contains('400'));
       expect(textOf(tester, 'total-kcal'), contains('365'));
 
       await saveItem(tester, 0);
@@ -667,7 +667,7 @@ void main() {
       await unit(tester, grams: true);
       expect(value(tester, 'item-grams-0'), closeTo(225, 1));
       await unit(tester, grams: false);
-      expect(textOf(tester, 'item-kcal-0'), contains('200'));
+      expect(textOf(tester, 'item-kcal-0'), contains('300'));
 
       await tester.tap(find.byKey(const Key('item-dec-0')));
       await tester.tap(find.byKey(const Key('item-dec-0')));
@@ -861,8 +861,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(textOf(tester, 'item-macro-p-0'), 'P 6 g');
       expect(textOf(tester, 'item-macro-c-0'), 'C 66 g');
-      // Header kcal and totals stay on the saved item until Save.
-      expect(textOf(tester, 'item-kcal-0'), '200 kcal');
+      // Header kcal follows the draft; the meal total waits for Save.
+      expect(textOf(tester, 'item-kcal-0'), '300 kcal');
+      expect(textOf(tester, 'total-kcal'), contains('365'));
     });
 
     testWidgets('footer: error-coloured text Delete, 48 px filled Save', (
