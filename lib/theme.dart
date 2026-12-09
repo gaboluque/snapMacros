@@ -31,7 +31,6 @@ class Radii {
   static const double field = 14;
 }
 
-
 const _onAccent = Color(0xFF0E1A10);
 
 /// Warm neutral surfaces with a single green accent. Depth comes from the

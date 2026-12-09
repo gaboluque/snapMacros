@@ -162,14 +162,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final scheme = Theme.of(context).colorScheme;
     return ListTile(
       key: Key('model-$model'),
-      selected: selected,
-      selectedTileColor: scheme.primaryContainer,
       title: Text(name),
       subtitle: Text(model, style: Theme.of(context).textTheme.bodySmall),
-      trailing: Icon(
-        selected ? Icons.radio_button_checked : Icons.radio_button_unchecked,
-        color: selected ? scheme.primary : scheme.outline,
-      ),
+      // Neutral row; the accent check alone marks the choice.
+      trailing: selected
+          ? Icon(Icons.check_circle, color: scheme.primary)
+          : null,
       onTap: () => _setModel(model),
     );
   }
