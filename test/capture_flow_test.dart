@@ -1,0 +1,132 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:snap_macros/models/meal.dart';
+import 'package:snap_macros/providers.dart';
+import 'package:snap_macros/screens/analyze_screen.dart';
+import 'package:snap_macros/screens/confirm_screen.dart';
+import 'package:snap_macros/screens/home_screen.dart';
+import 'package:snap_macros/services/image_prep.dart';
+import 'package:snap_macros/services/macro_estimator.dart';
+import 'package:snap_macros/services/photo_source.dart';
+
+import 'support/fakes.dart';
+import 'support/harness.dart';
+
+class FakeImagePrep implements ImagePrep {
+  int uploads = 0;
+  @override
+  Future<Uint8List> forUpload(Uint8List photo) async {
+    uploads++;
+    return Uint8List.fromList([7, 7]);
+  }
+
+  @override
+  Future<Uint8List> thumbnail(Uint8List photo) async => Uint8List(2);
+}
+
+class PickingPhotoSource implements PhotoSource {
+  @override
+  Future<Uint8List?> fromCamera() async => Uint8List.fromList([1, 2, 3]);
+  @override
+  Future<Uint8List?> fromGallery() async => null;
+}
+
+Future<void> pumpHome(
+  WidgetTester tester,
+  Harness h,
+  FakeImagePrep prep, {
+  Widget? home,
+  bool settle = true,
+}) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        appConfigProvider.overrideWithValue(h.config),
+        healthWriterProvider.overrideWithValue(h.health),
+        mealRepositoryProvider.overrideWithValue(h.repo),
+        macroEstimatorProvider.overrideWithValue(h.estimator),
+        photoSourceProvider.overrideWithValue(PickingPhotoSource()),
+        imagePrepProvider.overrideWithValue(prep),
+      ],
+      child: MaterialApp(home: home ?? const HomeScreen()),
+    ),
+  );
+  if (settle) await tester.pumpAndSettle();
+}
+
+class GatedEstimator extends FakeEstimator {
+  GatedEstimator(this.gate);
+  final Completer<Meal> gate;
+  @override
+  Future<Meal> estimate(
+    Uint8List jpegBytes, {
+    String? note,
+    List<MealItem>? currentItems,
+  }) => gate.future;
+}
+
+void main() {
+  late Harness h;
+  late FakeImagePrep prep;
+  setUp(() async {
+    h = Harness();
+    prep = FakeImagePrep();
+    await h.init();
+  });
+
+  testWidgets('shows Estimating… while Claude is working', (tester) async {
+    final gate = Completer<Meal>();
+    h.estimator = GatedEstimator(gate);
+    await pumpHome(
+      tester,
+      h,
+      prep,
+      home: AnalyzeScreen(photo: Uint8List(3)),
+      settle: false,
+    );
+    await tester.pump();
+    expect(find.byKey(const Key('estimating')), findsOneWidget);
+    gate.complete(meal());
+    await tester.pump();
+  });
+
+  testWidgets('camera to estimate to confirm screen, nothing written yet', (
+    tester,
+  ) async {
+    h.estimator.result = meal();
+    await pumpHome(tester, h, prep);
+    await tester.tap(find.byKey(const Key('capture-camera')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConfirmScreen), findsOneWidget);
+    expect(prep.uploads, 1);
+    expect(h.repo.added, isEmpty);
+  });
+
+  testWidgets('a failure keeps the photo and Retry does not re-prepare it', (
+    tester,
+  ) async {
+    h.estimator.error = const EstimatorException(
+      EstimatorError.timeout,
+      'Claude took too long, try again',
+    );
+    await pumpHome(tester, h, prep);
+    await tester.tap(find.byKey(const Key('capture-camera')));
+    await tester.pumpAndSettle();
+    expect(find.text('Claude took too long, try again'), findsOneWidget);
+
+    h.estimator
+      ..error = null
+      ..result = meal();
+    await tester.tap(find.byKey(const Key('analyze-retry')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConfirmScreen), findsOneWidget);
+    expect(prep.uploads, 1);
+    expect(h.estimator.calls, 2);
+  });
+}

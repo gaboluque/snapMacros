@@ -1,0 +1,176 @@
+import 'dart:typed_data';
+
+import 'package:snap_macros/models/meal.dart';
+import 'package:snap_macros/services/app_config.dart';
+import 'package:snap_macros/services/health_writer.dart';
+import 'package:snap_macros/services/macro_estimator.dart';
+import 'package:snap_macros/services/meal_repository.dart';
+import 'package:snap_macros/services/photo_source.dart';
+
+// All values are synthetic.
+MealItem rice({double quantity = 1}) => MealItem(
+  food: 'Rice',
+  quantity: quantity,
+  unitLabel: 'bowl',
+  grams: 150 * quantity,
+  kcal: 200 * quantity,
+  proteinG: 4 * quantity,
+  carbsG: 44 * quantity,
+  fatG: 0.5 * quantity,
+  fiberG: 1 * quantity,
+);
+
+MealItem chicken({double quantity = 1}) => MealItem(
+  food: 'Chicken',
+  quantity: quantity,
+  unitLabel: 'piece',
+  grams: 100 * quantity,
+  kcal: 165 * quantity,
+  proteinG: 31 * quantity,
+  carbsG: 0,
+  fatG: 3.6 * quantity,
+  sugarG: 0.5 * quantity,
+);
+
+Meal meal({
+  String id = 'meal-1',
+  Confidence confidence = Confidence.high,
+  List<MealItem>? items,
+  DateTime? time,
+  bool synced = false,
+  int version = 0,
+  String? thumbnailPath,
+}) => Meal(
+  id: id,
+  name: 'Chicken and rice',
+  confidence: confidence,
+  assumptions: 'Assumed 1 tsp oil',
+  type: MealType.lunch,
+  time: time ?? DateTime.now(),
+  items: items ?? [rice(), chicken()],
+  synced: synced,
+  version: version,
+  thumbnailPath: thumbnailPath,
+);
+
+class FakeHealthWriter implements HealthWriter {
+  bool writeResult = true;
+  bool deleteResult = true;
+  HealthStatus statusResult = HealthStatus.ready;
+  final written = <Meal>[];
+  final deleted = <String>[];
+  int fixCalls = 0;
+
+  @override
+  Future<HealthStatus> status() async => statusResult;
+  @override
+  Future<void> fix() async => fixCalls++;
+  @override
+  Future<bool> write(Meal meal) async {
+    written.add(meal);
+    return writeResult;
+  }
+
+  @override
+  Future<bool> deleteByClientRecordId(String clientRecordId) async {
+    deleted.add(clientRecordId);
+    return deleteResult;
+  }
+}
+
+class FakeMealRepository implements MealRepository {
+  final meals = <Meal>[];
+  final added = <Meal>[];
+  final updated = <Meal>[];
+  final retried = <String>[];
+  bool deleteFails = false;
+  bool nextAddSynced = true;
+
+  @override
+  Future<Meal> add(Meal meal, {Uint8List? thumbnailJpeg}) async {
+    final saved = meal.copyWith(synced: nextAddSynced);
+    added.add(saved);
+    meals.add(saved);
+    return saved;
+  }
+
+  @override
+  Future<List<Meal>> list() async => List.of(meals);
+  @override
+  Future<List<Meal>> forDay(DateTime day) async => List.of(meals);
+  @override
+  Future<Meal> update(Meal meal) async {
+    updated.add(meal);
+    return meal;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    if (deleteFails) throw DeleteFailedException(id);
+    meals.removeWhere((m) => m.id == id);
+  }
+
+  @override
+  Future<Meal> retrySync(String id) async {
+    retried.add(id);
+    return meals.firstWhere((m) => m.id == id);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeEstimator implements MacroEstimator {
+  Meal? result;
+  Object? error;
+  String? lastNote;
+  List<MealItem>? lastItems;
+  int calls = 0;
+
+  @override
+  Future<Meal> estimate(
+    Uint8List jpegBytes, {
+    String? note,
+    List<MealItem>? currentItems,
+  }) async {
+    calls++;
+    lastNote = note;
+    lastItems = currentItems;
+    if (error != null) throw error!;
+    return result!;
+  }
+
+  @override
+  Future<void> testConnection() async {
+    if (error != null) throw error!;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakePhotoSource implements PhotoSource {
+  int cameraCalls = 0;
+  int galleryCalls = 0;
+  @override
+  Future<Uint8List?> fromCamera() async {
+    cameraCalls++;
+    return null;
+  }
+
+  @override
+  Future<Uint8List?> fromGallery() async {
+    galleryCalls++;
+    return null;
+  }
+}
+
+class FakeSecureStore implements SecureStore {
+  final values = <String, String>{};
+  @override
+  Future<String?> read(String key) async => values[key];
+  @override
+  Future<void> write(String key, String value) async => values[key] = value;
+  @override
+  Future<void> delete(String key) async => values.remove(key);
+}

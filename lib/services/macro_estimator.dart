@@ -1,0 +1,294 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:developer' as developer;
+import 'dart:typed_data';
+
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+
+import '../models/meal.dart';
+
+enum EstimatorError { busy, invalidKey, badResponse, timeout, network, server }
+
+class EstimatorException implements Exception {
+  const EstimatorException(this.kind, this.message);
+  final EstimatorError kind;
+  final String message;
+}
+
+class TokenUsage {
+  const TokenUsage({required this.inputTokens, required this.outputTokens});
+  final int inputTokens;
+  final int outputTokens;
+}
+
+Future<void> _defaultDelay(Duration d) => Future<void>.delayed(d);
+void _ignoreUsage(TokenUsage usage) {}
+
+/// One Messages API call with the forced `log_meal` tool.
+class MacroEstimator {
+  MacroEstimator({
+    required this.client,
+    required this.apiKey,
+    required this.model,
+    this.delay = _defaultDelay,
+    this.timeout = const Duration(seconds: 30),
+    this.onUsage = _ignoreUsage,
+  });
+
+  final http.Client client;
+  final Future<String?> Function() apiKey;
+  final Future<String> Function() model;
+
+  /// Waits between the two attempts on 429/529 (2 s in production).
+  final Future<void> Function(Duration) delay;
+  final Duration timeout;
+
+  /// Called with the token usage of every successful response.
+  final void Function(TokenUsage) onUsage;
+
+  static final _endpoint = Uri.parse('https://api.anthropic.com/v1/messages');
+
+  static const _numberProps = <String, Map<String, Object>>{
+    'quantity': {'type': 'number', 'description': 'Amount in unit_label'},
+    'grams': {'type': 'number', 'description': 'Total grams of this item'},
+    'kcal': {'type': 'number'},
+    'protein_g': {'type': 'number'},
+    'carbs_g': {'type': 'number'},
+    'fat_g': {'type': 'number'},
+    'fiber_g': {'type': 'number'},
+    'sugar_g': {'type': 'number'},
+  };
+
+  // Deviation from the handoff schema (per-item macros), see the ticket.
+  static final _tool = <String, Object>{
+    'name': 'log_meal',
+    'description': 'Estimated nutrition for the pictured meal',
+    'input_schema': {
+      'type': 'object',
+      'properties': {
+        'name': {'type': 'string'},
+        'items': {
+          'type': 'array',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'food': {'type': 'string'},
+              'unit_label': {
+                'type': 'string',
+                'description': 'Natural unit for one portion, e.g. bowl, slice',
+              },
+              ..._numberProps,
+            },
+            'required': [
+              'food',
+              'quantity',
+              'unit_label',
+              'grams',
+              'kcal',
+              'protein_g',
+              'carbs_g',
+              'fat_g',
+            ],
+          },
+        },
+        'confidence': {
+          'type': 'string',
+          'enum': ['low', 'medium', 'high'],
+        },
+        'assumptions': {'type': 'string', 'description': 'One line'},
+      },
+      'required': ['name', 'items', 'confidence'],
+    },
+  };
+
+  static String _prompt(String? note, List<MealItem>? currentItems) {
+    final buffer = StringBuffer(
+      'Estimate the nutrition for the meal in this photo. Identify each '
+      'component and estimate its weight in grams, using plates, cutlery or '
+      'hands for scale. Include likely cooking oil and sauces. For each item '
+      'give a quantity in a natural unit (unit_label) plus its grams, kcal and '
+      'macros for that quantity. If the user note gives weights or '
+      'ingredients, trust it over the photo. Totals are the sum of the items.',
+    );
+    if (currentItems != null && currentItems.isNotEmpty) {
+      buffer.write(
+        ' The user already reviewed an earlier estimate and edited it; these '
+        'are the current items, correct them according to the note: '
+        '${jsonEncode(currentItems.map((i) => i.toJson()).toList())}.',
+      );
+    }
+    final trimmed = note?.trim();
+    buffer.write(
+      ' User note: ${trimmed == null || trimmed.isEmpty ? 'none' : trimmed}',
+    );
+    return buffer.toString();
+  }
+
+  /// [currentItems] are the user's edited items, sent as context on
+  /// "Re-analyze with a note".
+  Future<Meal> estimate(
+    Uint8List jpegBytes, {
+    String? note,
+    List<MealItem>? currentItems,
+  }) async {
+    final response = await _send({
+      'model': await model(),
+      'max_tokens': 1024,
+      'tools': [_tool],
+      'tool_choice': {'type': 'tool', 'name': 'log_meal'},
+      'messages': [
+        {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'image',
+              'source': {
+                'type': 'base64',
+                'media_type': 'image/jpeg',
+                'data': base64Encode(jpegBytes),
+              },
+            },
+            {'type': 'text', 'text': _prompt(note, currentItems)},
+          ],
+        },
+      ],
+    });
+    try {
+      return _parse(response);
+    } on TypeError {
+      throw _badResponse;
+    } on FormatException {
+      throw _badResponse;
+    } on ArgumentError {
+      throw _badResponse; // unknown confidence value
+    }
+  }
+
+  /// Cheap call used by Settings "Test connection"; throws [EstimatorException].
+  Future<void> testConnection() async {
+    await _send({
+      'model': await model(),
+      'max_tokens': 1,
+      'messages': [
+        {'role': 'user', 'content': 'ping'},
+      ],
+    });
+  }
+
+  static const _badResponse = EstimatorException(
+    EstimatorError.badResponse,
+    "Couldn't read Claude's answer, try again",
+  );
+
+  Future<Map<String, Object?>> _send(Map<String, Object?> body) async {
+    final key = await apiKey();
+    if (key == null || key.isEmpty) {
+      throw const EstimatorException(
+        EstimatorError.invalidKey,
+        'API key invalid',
+      );
+    }
+    final encoded = jsonEncode(body);
+    for (var attempt = 1; ; attempt++) {
+      final http.Response response;
+      try {
+        response = await client
+            .post(
+              _endpoint,
+              headers: {
+                'x-api-key': key,
+                'anthropic-version': '2023-06-01',
+                'content-type': 'application/json',
+              },
+              body: encoded,
+            )
+            .timeout(timeout);
+      } on TimeoutException {
+        throw const EstimatorException(
+          EstimatorError.timeout,
+          'Claude took too long, try again',
+        );
+      } on http.ClientException {
+        throw const EstimatorException(
+          EstimatorError.network,
+          'No connection, try again',
+        );
+      }
+
+      final status = response.statusCode;
+      if (status == 429 || status == 529) {
+        if (attempt == 1) {
+          await delay(const Duration(seconds: 2));
+          continue;
+        }
+        throw const EstimatorException(EstimatorError.busy, 'Busy, try again');
+      }
+      if (status == 401) {
+        throw const EstimatorException(
+          EstimatorError.invalidKey,
+          'API key invalid',
+        );
+      }
+      if (status < 200 || status >= 300) {
+        throw EstimatorException(
+          EstimatorError.server,
+          'Claude error (HTTP $status), try again',
+        );
+      }
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      } on FormatException {
+        throw _badResponse;
+      }
+      if (decoded is! Map<String, Object?>) throw _badResponse;
+      _reportUsage(decoded['usage']);
+      return decoded;
+    }
+  }
+
+  void _reportUsage(Object? usage) {
+    if (usage is! Map) return;
+    final input = usage['input_tokens'];
+    final output = usage['output_tokens'];
+    if (input is! int || output is! int) return;
+    final u = TokenUsage(inputTokens: input, outputTokens: output);
+    developer.log('Claude usage: in=$input out=$output');
+    onUsage(u);
+  }
+
+  Meal _parse(Map<String, Object?> response) {
+    final content = response['content'] as List<Object?>? ?? const [];
+    final block = content
+        .whereType<Map<String, Object?>>()
+        .where((b) => b['type'] == 'tool_use')
+        .firstOrNull;
+    if (block == null) throw _badResponse;
+    final input = block['input']! as Map<String, Object?>;
+
+    final rawItems = input['items']! as List<Object?>;
+    if (rawItems.isEmpty) throw _badResponse;
+    final items = rawItems.map((raw) {
+      final m = raw! as Map<String, Object?>;
+      for (final k in _numberProps.keys) {
+        final v = m[k];
+        if (v == null && (k == 'fiber_g' || k == 'sugar_g')) continue;
+        if (v is! num || v < 0 || v.isNaN) throw _badResponse;
+      }
+      if ((m['quantity']! as num) == 0) throw _badResponse;
+      return MealItem.fromJson(m);
+    }).toList();
+
+    final now = DateTime.now();
+    return Meal(
+      id: const Uuid().v4(),
+      name: input['name']! as String,
+      confidence: Confidence.values.byName(input['confidence']! as String),
+      assumptions: input['assumptions'] as String? ?? '',
+      type: defaultMealTypeFor(now),
+      time: now,
+      items: items,
+    );
+  }
+}

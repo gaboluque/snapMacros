@@ -1,0 +1,220 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:snap_macros/models/meal.dart';
+import 'package:snap_macros/screens/confirm_screen.dart';
+import 'package:snap_macros/screens/home_screen.dart';
+import 'package:snap_macros/services/macro_estimator.dart';
+
+import 'support/fakes.dart';
+import 'support/harness.dart';
+
+Slider slider(WidgetTester t) =>
+    t.widget<Slider>(find.byKey(const Key('quantity-slider')));
+
+void main() {
+  late Harness h;
+  setUp(() async {
+    h = Harness();
+    await h.init();
+  });
+
+  testWidgets('shows name, badge, assumptions, items and read-only totals', (
+    tester,
+  ) async {
+    await h.pumpConfirm(tester, meal());
+
+    expect(find.text('Chicken and rice'), findsOneWidget);
+    expect(find.byKey(const Key('confidence-badge')), findsOneWidget);
+    expect(textOf(tester, 'assumptions'), contains('Assumed 1 tsp oil'));
+    expect(find.byKey(const Key('item-0')), findsOneWidget);
+    expect(find.byKey(const Key('item-1')), findsOneWidget);
+    expect(textOf(tester, 'total-kcal'), contains('365'));
+    expect(textOf(tester, 'total-protein'), contains('35'));
+    expect(textOf(tester, 'total-carbs'), contains('44'));
+    expect(textOf(tester, 'total-fat'), contains('4.1'));
+    expect(textOf(tester, 'total-fiber'), contains('1'));
+    expect(textOf(tester, 'total-sugar'), contains('0.5'));
+    // Totals are not editable.
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('total-kcal')),
+        matching: find.byType(TextField),
+      ),
+      findsNothing,
+    );
+  });
+
+  testWidgets('nothing is written until Save', (tester) async {
+    await h.pumpConfirm(tester, meal());
+    expect(h.repo.added, isEmpty);
+    expect(h.health.written, isEmpty);
+  });
+
+  group('item editing', () {
+    testWidgets('slider starts at the estimate with 0.25 steps', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-0')));
+      await tester.pumpAndSettle();
+
+      final s = slider(tester);
+      expect(s.value, 1.0);
+      expect((s.max - s.min) / s.divisions!, 0.25);
+    });
+
+    testWidgets('slider at 2x doubles that item and the totals follow', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-0')));
+      await tester.pumpAndSettle();
+
+      slider(tester).onChanged!(2.0);
+      await tester.pumpAndSettle();
+
+      expect(textOf(tester, 'item-kcal-0'), contains('400'));
+      expect(textOf(tester, 'item-kcal-1'), contains('165'));
+      expect(textOf(tester, 'total-kcal'), contains('565'));
+      expect(textOf(tester, 'total-carbs'), contains('88'));
+    });
+
+    testWidgets('unit toggle shows grams using the item grams per portion', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-0')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('unit-grams')));
+      await tester.pumpAndSettle();
+      expect(slider(tester).value, 150);
+
+      slider(tester).onChanged!(300);
+      await tester.pumpAndSettle();
+      expect(textOf(tester, 'item-kcal-0'), contains('400'));
+
+      await tester.tap(find.byKey(const Key('unit-portions')));
+      await tester.pumpAndSettle();
+      expect(slider(tester).value, 2.0);
+    });
+
+    testWidgets('deleting an item removes it and updates totals', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-delete-1')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('item-1')), findsNothing);
+      expect(textOf(tester, 'total-kcal'), contains('200'));
+    });
+  });
+
+  group('confidence', () {
+    testWidgets(
+      'low confidence highlights the badge and opens the first item',
+      (tester) async {
+        await h.pumpConfirm(tester, meal(confidence: Confidence.low));
+        expect(find.byKey(const Key('confidence-badge-low')), findsOneWidget);
+        expect(find.byKey(const Key('quantity-slider')), findsOneWidget);
+      },
+    );
+
+    testWidgets('high confidence is not highlighted and nothing is opened', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal(confidence: Confidence.high));
+      expect(find.byKey(const Key('confidence-badge-low')), findsNothing);
+      expect(find.byKey(const Key('quantity-slider')), findsNothing);
+    });
+  });
+
+  group('re-analyze with a note', () {
+    testWidgets('sends the edited items and the note and replaces the list', (
+      tester,
+    ) async {
+      h.estimator.result = meal(
+        items: [rice().withQuantity(1.5)],
+      ).copyWith(name: 'Brown rice bowl');
+      await h.pumpConfirm(tester, meal());
+
+      await tester.tap(find.byKey(const Key('item-delete-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('reanalyze-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note-field')), 'brown rice');
+      await tester.tap(find.byKey(const Key('reanalyze-submit')));
+      await tester.pumpAndSettle();
+
+      expect(h.estimator.lastNote, 'brown rice');
+      expect(h.estimator.lastItems!.map((i) => i.food), ['Rice']);
+      expect(find.text('Brown rice bowl'), findsOneWidget);
+      expect(textOf(tester, 'total-kcal'), contains('300'));
+      expect(h.repo.added, isEmpty);
+    });
+
+    testWidgets('a failure shows the message and keeps the current items', (
+      tester,
+    ) async {
+      h.estimator.error = const EstimatorException(
+        EstimatorError.busy,
+        'Busy, try again',
+      );
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('reanalyze-button')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('note-field')), 'x');
+      await tester.tap(find.byKey(const Key('reanalyze-submit')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Busy, try again'), findsOneWidget);
+      expect(find.byKey(const Key('item-1')), findsOneWidget);
+    });
+  });
+
+  testWidgets('discard leaves without writing anything', (tester) async {
+    await h.pumpConfirm(tester, meal());
+    await tester.tap(find.byKey(const Key('discard-button')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ConfirmScreen), findsNothing);
+    expect(find.byType(HomeScreen), findsOneWidget);
+    expect(h.repo.added, isEmpty);
+    expect(h.health.written, isEmpty);
+  });
+
+  group('save', () {
+    testWidgets('stores the edited meal, snackbars and returns Home', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-0')));
+      await tester.pumpAndSettle();
+      slider(tester).onChanged!(2.0);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('save-button')));
+      await tester.pumpAndSettle();
+
+      expect(h.repo.added.single.id, 'meal-1');
+      expect(h.repo.added.single.kcal, 565);
+      expect(find.text('Logged to Health Connect'), findsOneWidget);
+      expect(find.byType(ConfirmScreen), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+    });
+
+    testWidgets('a failed Health Connect write does not claim it logged', (
+      tester,
+    ) async {
+      h.repo.nextAddSynced = false;
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('save-button')));
+      await tester.pumpAndSettle();
+
+      expect(h.repo.added, hasLength(1));
+      expect(find.text('Logged to Health Connect'), findsNothing);
+      expect(find.byType(HomeScreen), findsOneWidget);
+    });
+  });
+}

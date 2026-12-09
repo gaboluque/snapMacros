@@ -1,0 +1,65 @@
+import 'dart:io';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
+import 'package:material_ui/material_ui.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'providers.dart';
+import 'screens/home_screen.dart';
+import 'services/app_config.dart';
+import 'services/health_platform.dart';
+import 'services/health_writer.dart';
+import 'services/macro_estimator.dart';
+import 'services/meal_repository.dart';
+import 'services/photo_source.dart';
+import 'services/secure_store.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  final platform = PluginHealthPlatform();
+  await platform.configure();
+  final health = HealthConnectWriter(platform);
+
+  final prefs = await SharedPreferences.getInstance();
+  final docs = await getApplicationDocumentsDirectory();
+  final config = AppConfig(secure: const KeystoreSecureStore(), prefs: prefs);
+
+  final estimator = MacroEstimator(
+    client: http.Client(),
+    apiKey: config.apiKey,
+    model: config.model,
+  );
+
+  runApp(
+    ProviderScope(
+      overrides: [
+        appConfigProvider.overrideWithValue(config),
+        healthWriterProvider.overrideWithValue(health),
+        mealRepositoryProvider.overrideWithValue(
+          MealRepository(
+            prefs: prefs,
+            thumbnailDir: Directory('${docs.path}/thumbnails'),
+            health: health,
+          ),
+        ),
+        macroEstimatorProvider.overrideWithValue(estimator),
+        photoSourceProvider.overrideWithValue(ImagePickerPhotoSource()),
+      ],
+      child: const SnapMacrosApp(),
+    ),
+  );
+}
+
+class SnapMacrosApp extends StatelessWidget {
+  const SnapMacrosApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Snap Macros',
+    theme: ThemeData(colorSchemeSeed: Colors.green, useMaterial3: true),
+    home: const HomeScreen(),
+  );
+}
