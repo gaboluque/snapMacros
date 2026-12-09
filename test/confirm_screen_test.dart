@@ -31,6 +31,16 @@ Future<void> deleteItem(WidgetTester t, int i) async {
   await t.pumpAndSettle();
 }
 
+/// Discard from the app-bar menu and accept the confirmation.
+Future<void> discardViaMenu(WidgetTester t) async {
+  await t.tap(find.byKey(const Key('meal-menu')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const Key('discard-menu-item')));
+  await t.pumpAndSettle();
+  await t.tap(find.byKey(const Key('delete-confirm')));
+  await t.pumpAndSettle();
+}
+
 TextField field(WidgetTester t, String key) =>
     t.widget<TextField>(find.byKey(Key(key)));
 double value(WidgetTester t, String key) =>
@@ -310,13 +320,141 @@ void main() {
 
   testWidgets('discard leaves without writing anything', (tester) async {
     await h.pumpConfirm(tester, meal());
-    await tester.tap(find.byKey(const Key('discard-button')));
-    await tester.pumpAndSettle();
+    await discardViaMenu(tester);
 
     expect(find.byType(ConfirmScreen), findsNothing);
     expect(find.byType(HomeScreen), findsOneWidget);
     expect(h.repo.added, isEmpty);
     expect(h.health.written, isEmpty);
+  });
+
+  group('edit meal polish (AC4)', () {
+    Meal bigMeal() => meal(
+      items: [
+        MealItem(
+          food: 'A very long synthetic dish name that needs two whole lines',
+          quantity: 1,
+          unitLabel: 'bowl',
+          grams: 300,
+          kcal: 1273.1,
+          proteinG: 20,
+          carbsG: 30,
+          fatG: 10,
+        ),
+        rice(),
+        chicken(),
+        rice(),
+        chicken(),
+      ],
+    );
+
+    testWidgets('kcal is a whole number', (tester) async {
+      await h.pumpConfirm(tester, bigMeal());
+      expect(textOf(tester, 'item-kcal-0'), '1273 kcal');
+      expect(textOf(tester, 'total-kcal'), isNot(contains('.')));
+    });
+
+    testWidgets('three equal macro tiles and a quiet fiber/sugar line', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      final p = tester.getRect(find.byKey(const Key('macro-tile-protein')));
+      final c = tester.getRect(find.byKey(const Key('macro-tile-carbs')));
+      final f = tester.getRect(find.byKey(const Key('macro-tile-fat')));
+      expect(p.width, closeTo(c.width, 0.5));
+      expect(c.width, closeTo(f.width, 0.5));
+      expect(p.top, closeTo(f.top, 0.5));
+      final fiber = tester.getRect(find.byKey(const Key('total-fiber')));
+      final sugar = tester.getRect(find.byKey(const Key('total-sugar')));
+      expect(fiber.center.dy, closeTo(sugar.center.dy, 1));
+      expect(fiber.top, greaterThanOrEqualTo(p.bottom));
+    });
+
+    testWidgets('meal type is one segmented row, time is on its own line', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      expect(find.byType(SegmentedButton<MealType>), findsOneWidget);
+      final seg = tester.getRect(find.byType(SegmentedButton<MealType>));
+      final tops = [
+        for (final t in MealType.values)
+          tester.getRect(find.byKey(Key('meal-type-${t.name}'))).top,
+      ];
+      for (final t in tops) {
+        expect(t, closeTo(tops.first, 0.5));
+      }
+      final time = tester.getRect(find.byKey(const Key('meal-time')));
+      expect(time.top, greaterThanOrEqualTo(seg.bottom));
+
+      await tester.tap(find.byKey(const Key('meal-type-dinner')));
+      await tester.pumpAndSettle();
+      final sb = tester.widget<SegmentedButton<MealType>>(
+        find.byType(SegmentedButton<MealType>),
+      );
+      expect(sb.selected, {MealType.dinner});
+    });
+
+    testWidgets('item names wrap to two lines instead of an ellipsis', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, bigMeal());
+      final t = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('item-0')),
+          matching: find.textContaining('A very long synthetic'),
+        ),
+      );
+      expect(t.maxLines, 2);
+    });
+
+    testWidgets('header title never overlaps: collapses into the bar', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, bigMeal(), height: 600);
+      expect(find.text('Edit meal'), findsNothing);
+      final before = tester.getRect(find.text('Chicken and rice'));
+      expect(before.top, greaterThan(kToolbarHeight));
+
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+      await tester.pumpAndSettle();
+      final after = tester.getRect(find.text('Chicken and rice'));
+      expect(after.bottom, lessThanOrEqualTo(kToolbarHeight));
+      // One title only, clear of the back button.
+      expect(find.text('Chicken and rice'), findsOneWidget);
+      final back = tester.getRect(find.byType(BackButton));
+      expect(after.left, greaterThanOrEqualTo(back.right));
+    });
+
+    testWidgets('the bottom bar holds Save only; discard is in the menu', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal(), height: 800);
+      expect(find.byKey(const Key('discard-button')), findsNothing);
+      final save = tester.getRect(find.byKey(const Key('save-button')));
+      expect(save.width, greaterThanOrEqualTo(412 - 2 * 16));
+    });
+
+    testWidgets('menu discard asks first; Cancel stays, Delete leaves', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('meal-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('discard-menu-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfirmScreen), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('meal-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('discard-menu-item')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-confirm')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfirmScreen), findsNothing);
+      expect(h.repo.added, isEmpty);
+    });
   });
 
   group('save', () {
@@ -583,8 +721,7 @@ void main() {
 
     testWidgets('Discard stores nothing', (tester) async {
       await h.pumpConfirm(tester, meal());
-      await tester.tap(find.byKey(const Key('discard-button')));
-      await tester.pumpAndSettle();
+      await discardViaMenu(tester);
       expect(h.foods.upserted, isEmpty);
     });
   });
@@ -602,21 +739,6 @@ void main() {
         expect(r.top, greaterThanOrEqualTo(0), reason: k);
         expect(r.bottom, lessThanOrEqualTo(saveTop), reason: k);
       }
-    });
-
-    testWidgets('Discard sits in the Save row and still discards', (
-      tester,
-    ) async {
-      await h.pumpConfirm(tester, meal(), height: 800);
-      final discard = tester.getRect(find.byKey(const Key('discard-button')));
-      final save = tester.getRect(find.byKey(const Key('save-button')));
-      expect(discard.center.dy, closeTo(save.center.dy, 8));
-      expect(discard.right, lessThanOrEqualTo(save.left));
-
-      await tester.tap(find.byKey(const Key('discard-button')));
-      await tester.pumpAndSettle();
-      expect(find.byType(ConfirmScreen), findsNothing);
-      expect(h.repo.added, isEmpty);
     });
   });
 

@@ -348,40 +348,50 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final item = _meal.items[i];
     final open = _editing == i && _draft != null;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.only(bottom: Space.md),
       child: Card(
         margin: EdgeInsets.zero,
         color: open ? theme.colorScheme.secondaryContainer : null,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 0, 8),
+          padding: const EdgeInsets.fromLTRB(Space.md, Space.xs, 0, Space.sm),
           child: Column(
             children: [
               InkWell(
                 key: Key('item-$i'),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(Radii.field),
                 onTap: () => _toggle(i),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 8, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    Space.sm,
+                    Space.md,
+                    Space.sm,
+                  ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
                         child: Text(
                           item.food,
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: theme.textTheme.titleMedium,
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '${fmt(item.grams)} g',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${fmt(item.kcal)} kcal',
-                        key: Key('item-kcal-$i'),
-                        style: theme.textTheme.titleSmall,
+                      const SizedBox(width: Space.md),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            '${fmtKcal(item.kcal)} kcal',
+                            key: Key('item-kcal-$i'),
+                            style: theme.textTheme.titleSmall,
+                          ),
+                          Text(
+                            '${fmtGrams(item.grams)} g',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ],
                   ),
@@ -395,32 +405,97 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     );
   }
 
-  Widget _macroColumn(String label, String key, double g, Color color) =>
+  Widget _macroTile(String label, String key, double g, Color color) =>
       Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                MacroDot(color),
-                const SizedBox(width: 6),
-                Text(label, style: Theme.of(context).textTheme.labelMedium),
-              ],
-            ),
-            Text(
-              '${fmt(g)} g',
-              key: Key('total-$key'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-          ],
+        child: Container(
+          key: Key('macro-tile-$key'),
+          padding: const EdgeInsets.symmetric(
+            horizontal: Space.sm,
+            vertical: Space.md,
+          ),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(Radii.field),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  MacroDot(color),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelMedium,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: Space.xs),
+              Text(
+                '${fmtGrams(g)} g',
+                key: Key('total-$key'),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+            ],
+          ),
         ),
       );
 
   Widget _secondary(String key, String label, double? value) => Text(
-    '$label ${value == null ? '–' : '${fmt(value)} g'}',
+    '$label ${value == null ? '–' : '${fmtGrams(value)} g'}',
     key: Key('total-$key'),
-    style: Theme.of(context).textTheme.bodySmall,
+    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
+    ),
   );
+
+  Widget _menu() => PopupMenuButton<void>(
+    key: const Key('meal-menu'),
+    enabled: !_busy,
+    tooltip: 'More',
+    itemBuilder: (_) => [
+      PopupMenuItem<void>(
+        key: const Key('discard-menu-item'),
+        onTap: _confirmDiscard,
+        child: const ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.delete_outline),
+          title: Text('Discard meal'),
+        ),
+      ),
+    ],
+  );
+
+  Future<void> _confirmDiscard() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this meal?'),
+        content: Text(
+          widget.editing
+              ? 'Your changes will be lost.'
+              : 'It has not been saved yet.',
+        ),
+        actions: [
+          TextButton(
+            key: const Key('delete-cancel'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            key: const Key('delete-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) Navigator.of(context).pop();
+  }
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
@@ -429,10 +504,15 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     if (photo == null) {
       return SliverMainAxisGroup(
         slivers: [
-          SliverAppBar(pinned: true, title: title),
+          SliverAppBar(pinned: true, title: title, actions: [_menu()]),
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              padding: const EdgeInsets.fromLTRB(
+                Space.page,
+                Space.sm,
+                Space.page,
+                0,
+              ),
               child: Text(
                 _meal.name,
                 style: theme.textTheme.titleLarge?.copyWith(
@@ -444,47 +524,85 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         ],
       );
     }
+    const expanded = 200.0;
+    final top = MediaQuery.paddingOf(context).top;
     return SliverAppBar(
       pinned: true,
-      expandedHeight: 160,
-      title: title,
-      flexibleSpace: FlexibleSpaceBar(
-        collapseMode: CollapseMode.pin,
-        background: Stack(
-          fit: StackFit.expand,
-          children: [
-            ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
-            Image.memory(
-              photo,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
-            const DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.center,
-                  end: Alignment.bottomCenter,
-                  colors: [Color(0x00000000), Color(0xCC000000)],
+      expandedHeight: expanded,
+      actions: [_menu()],
+      // One name, in one place at a time: over the photo while expanded, as
+      // the bar title once collapsed. Two overlapping labels was the bug.
+      flexibleSpace: LayoutBuilder(
+        builder: (context, box) {
+          final range = expanded + top - (kToolbarHeight + top);
+          final t = (1 - (box.maxHeight - kToolbarHeight - top) / range).clamp(
+            0.0,
+            1.0,
+          );
+          final collapsed = t > 0.6;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Opacity(
+                opacity: 1 - t,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ColoredBox(
+                      color: theme.colorScheme.surfaceContainerHighest,
+                    ),
+                    Image.memory(
+                      photo,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                    const DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.center,
+                          end: Alignment.bottomCenter,
+                          colors: [Color(0x00000000), Color(0xCC000000)],
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-            Positioned(
-              left: 16,
-              right: 16,
-              bottom: 8,
-              child: Text(
-                _meal.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleLarge?.copyWith(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
+              if (collapsed)
+                Positioned(
+                  left: 72,
+                  right: 56,
+                  top: top,
+                  height: kToolbarHeight,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _meal.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleLarge,
+                    ),
+                  ),
+                )
+              else
+                Positioned(
+                  left: Space.page,
+                  right: Space.page,
+                  bottom: Space.lg,
+                  child: Text(
+                    _meal.name,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -531,7 +649,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                 _header(context),
                 SliverToBoxAdapter(
                   child: Padding(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(Space.page),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -540,47 +658,29 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                             padding: EdgeInsets.only(bottom: 8),
                             child: Text('Estimating…', key: Key('estimating')),
                           ),
-                        Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${fmt(_meal.kcal)} kcal',
-                                key: const Key('total-kcal'),
-                                style: theme.textTheme.headlineMedium,
-                              ),
-                            ),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                _secondary('fiber', 'Fiber', _meal.fiberG),
-                                _secondary('sugar', 'Sugar', _meal.sugarG),
-                              ],
-                            ),
-                          ],
+                        Text(
+                          '${fmtKcal(_meal.kcal)} kcal',
+                          key: const Key('total-kcal'),
+                          style: theme.textTheme.displaySmall,
                         ),
-                        const SizedBox(height: 12),
-                        MacroBar(
-                          proteinG: _meal.proteinG,
-                          carbsG: _meal.carbsG,
-                          fatG: _meal.fatG,
-                        ),
-                        const SizedBox(height: 12),
+                        const SizedBox(height: Space.md),
                         Row(
                           children: [
-                            _macroColumn(
+                            _macroTile(
                               'Protein',
                               'protein',
                               _meal.proteinG,
                               MacroColors.protein,
                             ),
-                            _macroColumn(
+                            const SizedBox(width: Space.sm),
+                            _macroTile(
                               'Carbs',
                               'carbs',
                               _meal.carbsG,
                               MacroColors.carbs,
                             ),
-                            _macroColumn(
+                            const SizedBox(width: Space.sm),
+                            _macroTile(
                               'Fat',
                               'fat',
                               _meal.fatG,
@@ -588,50 +688,81 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.sm),
+                        Row(
+                          children: [
+                            _secondary('fiber', 'Fiber', _meal.fiberG),
+                            const SizedBox(width: Space.lg),
+                            _secondary('sugar', 'Sugar', _meal.sugarG),
+                          ],
+                        ),
+                        const SizedBox(height: Space.lg),
                         _confidence(),
                         if (_meal.assumptions.isNotEmpty)
                           Padding(
-                            padding: const EdgeInsets.only(top: 4, left: 28),
+                            padding: const EdgeInsets.only(
+                              top: Space.xs,
+                              left: 28,
+                            ),
                             child: Text(
                               _meal.assumptions,
                               key: const Key('assumptions'),
                               style: theme.textTheme.bodySmall,
                             ),
                           ),
-                        const SizedBox(height: 8),
-                        Wrap(
-                          key: const Key('meal-type'),
-                          spacing: 8,
-                          children: [
-                            for (final t in MealType.values)
-                              ChoiceChip(
-                                key: Key('meal-type-${t.name}'),
-                                label: Text(
-                                  t.name[0].toUpperCase() + t.name.substring(1),
-                                ),
-                                selected: _meal.type == t,
-                                onSelected: (_) => setState(
-                                  () => _meal = _meal.copyWith(type: t),
-                                ),
+                        const SizedBox(height: Space.lg),
+                        SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<MealType>(
+                            key: const Key('meal-type'),
+                            showSelectedIcon: false,
+                            style: const ButtonStyle(
+                              padding: WidgetStatePropertyAll(
+                                EdgeInsets.symmetric(horizontal: Space.xs),
                               ),
-                            ActionChip(
-                              key: const Key('meal-time'),
-                              avatar: const Icon(Icons.schedule, size: 18),
-                              label: Text(
-                                MaterialLocalizations.of(
-                                  context,
-                                ).formatTimeOfDay(
-                                  TimeOfDay.fromDateTime(_meal.time),
-                                ),
-                              ),
-                              onPressed: _pickTime,
                             ),
-                          ],
+                            segments: [
+                              for (final t in MealType.values)
+                                ButtonSegment(
+                                  value: t,
+                                  label: Text(
+                                    t.name[0].toUpperCase() +
+                                        t.name.substring(1),
+                                    key: Key('meal-type-${t.name}'),
+                                    maxLines: 1,
+                                  ),
+                                ),
+                            ],
+                            selected: {_meal.type},
+                            onSelectionChanged: (s) => setState(
+                              () => _meal = _meal.copyWith(type: s.first),
+                            ),
+                          ),
                         ),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: Space.sm),
+                        FilledButton.tonalIcon(
+                          key: const Key('meal-time'),
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(64, 48),
+                          ),
+                          icon: const Icon(Icons.schedule, size: 18),
+                          label: Text(
+                            MaterialLocalizations.of(context).formatTimeOfDay(
+                              TimeOfDay.fromDateTime(_meal.time),
+                            ),
+                          ),
+                          onPressed: _pickTime,
+                        ),
+                        const SizedBox(height: Space.lg),
                         for (var i = 0; i < _meal.items.length; i++)
                           _itemCard(i),
+                        if (!widget.editing)
+                          TextButton.icon(
+                            key: const Key('reanalyze-button'),
+                            icon: const Icon(Icons.refresh),
+                            onPressed: _busy ? null : _reanalyze,
+                            label: const Text('Re-analyze with a note'),
+                          ),
                       ],
                     ),
                   ),
@@ -646,30 +777,19 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         color: theme.colorScheme.surface,
         child: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Row(
-              children: [
-                IconButton(
-                  key: const Key('discard-button'),
-                  icon: const Icon(Icons.delete_outline),
-                  tooltip: 'Discard',
-                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
-                ),
-                if (!widget.editing)
-                  TextButton(
-                    key: const Key('reanalyze-button'),
-                    onPressed: _busy ? null : _reanalyze,
-                    child: const Text('Re-analyze'),
-                  ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: FilledButton(
-                    key: const Key('save-button'),
-                    onPressed: _busy || _meal.items.isEmpty ? null : _save,
-                    child: const Text('Save'),
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.fromLTRB(
+              Space.lg,
+              Space.xs,
+              Space.lg,
+              Space.md,
+            ),
+            child: SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const Key('save-button'),
+                onPressed: _busy || _meal.items.isEmpty ? null : _save,
+                child: const Text('Save'),
+              ),
             ),
           ),
         ),
