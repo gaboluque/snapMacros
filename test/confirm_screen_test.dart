@@ -246,4 +246,145 @@ void main() {
       expect(textOf(tester, 'item-kcal-0'), contains('50'));
     });
   });
+
+  group('grams and quantity fields (AC3)', () {
+    TextField field(WidgetTester t, String key) =>
+        t.widget<TextField>(find.byKey(Key(key)));
+    double value(WidgetTester t, String key) =>
+        double.parse(field(t, key).controller!.text);
+
+    testWidgets('show grams and quantity of each item', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      expect(value(tester, 'item-grams-0'), 150);
+      expect(value(tester, 'item-qty-0'), 1);
+      expect(value(tester, 'item-grams-1'), 100);
+    });
+
+    testWidgets('editing grams rescales quantity, macros and totals', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.enterText(find.byKey(const Key('item-grams-0')), '300');
+      await tester.pumpAndSettle();
+
+      expect(value(tester, 'item-qty-0'), 2);
+      expect(textOf(tester, 'item-kcal-0'), contains('400'));
+      expect(textOf(tester, 'item-kcal-1'), contains('165'));
+      expect(textOf(tester, 'total-kcal'), contains('565'));
+      expect(textOf(tester, 'total-carbs'), contains('88'));
+    });
+
+    testWidgets('editing quantity updates grams, macros and totals', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.enterText(find.byKey(const Key('item-qty-0')), '1.5');
+      await tester.pumpAndSettle();
+
+      expect(value(tester, 'item-grams-0'), 225);
+      expect(textOf(tester, 'item-kcal-0'), contains('300'));
+      expect(textOf(tester, 'total-kcal'), contains('465'));
+    });
+
+    for (final bad in ['0', '', 'abc', '-5']) {
+      testWidgets('input "$bad" is ignored and reverts on blur', (
+        tester,
+      ) async {
+        await h.pumpConfirm(tester, meal());
+        await tester.enterText(find.byKey(const Key('item-grams-0')), bad);
+        await tester.pumpAndSettle();
+        expect(textOf(tester, 'item-kcal-0'), contains('200'));
+        expect(textOf(tester, 'total-kcal'), contains('365'));
+
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        expect(value(tester, 'item-grams-0'), 150);
+        expect(value(tester, 'item-qty-0'), 1);
+        expect(textOf(tester, 'item-kcal-0'), contains('200'));
+      });
+    }
+
+    testWidgets('the steppers update both fields', (tester) async {
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('item-inc-0')));
+      await tester.pumpAndSettle();
+      expect(value(tester, 'item-qty-0'), 1.25);
+      expect(value(tester, 'item-grams-0'), closeTo(187.5, 1));
+
+      await tester.tap(find.byKey(const Key('item-dec-0')));
+      await tester.tap(find.byKey(const Key('item-dec-0')));
+      await tester.pumpAndSettle();
+      expect(value(tester, 'item-qty-0'), 0.75);
+      expect(value(tester, 'item-grams-0'), closeTo(112.5, 1));
+    });
+  });
+
+  group('compact layout (AC4)', () {
+    testWidgets('2 item cards are visible above Save at 412x800', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal(), height: 800);
+      final saveTop = tester
+          .getTopLeft(find.byKey(const Key('save-button')))
+          .dy;
+      for (final k in ['item-0', 'item-1']) {
+        final r = tester.getRect(find.byKey(Key(k)));
+        expect(r.top, greaterThanOrEqualTo(0), reason: k);
+        expect(r.bottom, lessThanOrEqualTo(saveTop), reason: k);
+      }
+    });
+
+    testWidgets('Discard sits in the Save row and still discards', (
+      tester,
+    ) async {
+      await h.pumpConfirm(tester, meal(), height: 800);
+      final discard = tester.getRect(find.byKey(const Key('discard-button')));
+      final save = tester.getRect(find.byKey(const Key('save-button')));
+      expect(discard.center.dy, closeTo(save.center.dy, 8));
+      expect(discard.right, lessThanOrEqualTo(save.left));
+
+      await tester.tap(find.byKey(const Key('discard-button')));
+      await tester.pumpAndSettle();
+      expect(find.byType(ConfirmScreen), findsNothing);
+      expect(h.repo.added, isEmpty);
+    });
+  });
+
+  group('re-analyze mic (AC2)', () {
+    testWidgets('the mic fills the note field and it is sent', (tester) async {
+      h.speech.transcript = 'brown rice';
+      h.estimator.result = meal();
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('reanalyze-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('note-mic')));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('note-field')))
+            .controller!
+            .text,
+        contains('brown rice'),
+      );
+      await tester.tap(find.byKey(const Key('reanalyze-submit')));
+      await tester.pumpAndSettle();
+      expect(h.estimator.lastNote, contains('brown rice'));
+    });
+
+    testWidgets('an unavailable engine shows a message in the dialog', (
+      tester,
+    ) async {
+      h.speech.isAvailable = false;
+      await h.pumpConfirm(tester, meal());
+      await tester.tap(find.byKey(const Key('reanalyze-button')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('note-mic')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('speech-message')), findsOneWidget);
+      await tester.enterText(find.byKey(const Key('note-field')), 'typed');
+      expect(find.text('typed'), findsOneWidget);
+    });
+  });
 }

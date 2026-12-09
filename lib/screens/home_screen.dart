@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/macro_widgets.dart';
 import 'analyze_screen.dart';
 import 'confirm_screen.dart';
+import 'describe_screen.dart';
 import 'settings_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
@@ -103,7 +104,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final photo = await pick(ref.read(photoSourceProvider));
     if (photo == null || !mounted) return;
     final result = await Navigator.of(context).push<AnalysisResult>(
-      MaterialPageRoute(builder: (_) => AnalyzeScreen(photo: photo)),
+      MaterialPageRoute(builder: (_) => DescribeScreen(photo: photo)),
     );
     if (result == null || !mounted) return;
     await _push<void>(

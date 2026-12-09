@@ -31,6 +31,11 @@ void main() {
     );
   });
 
+  test('declares RECORD_AUDIO and the speech RecognitionService query', () {
+    expect(manifest, contains('android.permission.RECORD_AUDIO'));
+    expect(manifest, contains('android.speech.RecognitionService'));
+  });
+
   test('MainActivity extends FlutterFragmentActivity', () {
     final kt = File(
       'android/app/src/main/kotlin/com/aruna/snapmacros/app/MainActivity.kt',

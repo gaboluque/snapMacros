@@ -51,6 +51,7 @@ Future<void> pumpHome(
         macroEstimatorProvider.overrideWithValue(h.estimator),
         photoSourceProvider.overrideWithValue(PickingPhotoSource()),
         imagePrepProvider.overrideWithValue(prep),
+        speechInputProvider.overrideWithValue(h.speech),
       ],
       child: MaterialApp(home: home ?? const HomeScreen()),
     ),
@@ -101,6 +102,8 @@ void main() {
     await pumpHome(tester, h, prep);
     await tester.tap(find.byKey(const Key('capture-camera')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pre-analyze')));
+    await tester.pumpAndSettle();
 
     expect(find.byType(ConfirmScreen), findsOneWidget);
     expect(prep.uploads, 1);
@@ -117,6 +120,8 @@ void main() {
     await pumpHome(tester, h, prep);
     await tester.tap(find.byKey(const Key('capture-camera')));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('pre-analyze')));
+    await tester.pumpAndSettle();
     expect(find.text('Claude took too long, try again'), findsOneWidget);
 
     h.estimator
@@ -128,5 +133,87 @@ void main() {
     expect(find.byType(ConfirmScreen), findsOneWidget);
     expect(prep.uploads, 1);
     expect(h.estimator.calls, 2);
+  });
+
+  group('Describe it step (AC1, AC2)', () {
+    Future<void> toDescribe(WidgetTester tester) async {
+      h.estimator.result = meal();
+      await pumpHome(tester, h, prep);
+      await tester.tap(find.byKey(const Key('capture-camera')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a chosen photo waits for Analyze, nothing is sent yet', (
+      tester,
+    ) async {
+      await toDescribe(tester);
+      expect(find.byKey(const Key('pre-note-field')), findsOneWidget);
+      expect(find.byKey(const Key('pre-note-mic')), findsOneWidget);
+      expect(find.byKey(const Key('pre-analyze')), findsOneWidget);
+      expect(h.estimator.calls, 0);
+      expect(find.byType(ConfirmScreen), findsNothing);
+    });
+
+    testWidgets('the note is forwarded to estimate', (tester) async {
+      await toDescribe(tester);
+      await tester.enterText(
+        find.byKey(const Key('pre-note-field')),
+        'two eggs\nno oil',
+      );
+      await tester.tap(find.byKey(const Key('pre-analyze')));
+      await tester.pumpAndSettle();
+
+      expect(h.estimator.lastNote, 'two eggs\nno oil');
+      expect(find.byType(ConfirmScreen), findsOneWidget);
+    });
+
+    testWidgets('an empty note behaves like today (no note)', (tester) async {
+      await toDescribe(tester);
+      await tester.tap(find.byKey(const Key('pre-analyze')));
+      await tester.pumpAndSettle();
+
+      expect(h.estimator.calls, 1);
+      expect(h.estimator.lastNote, anyOf(isNull, isEmpty));
+      expect(find.byType(ConfirmScreen), findsOneWidget);
+    });
+
+    testWidgets('the mic appends the transcript, still editable', (
+      tester,
+    ) async {
+      h.speech.transcript = 'with extra cheese';
+      await toDescribe(tester);
+      await tester.enterText(find.byKey(const Key('pre-note-field')), 'pizza');
+      await tester.tap(find.byKey(const Key('pre-note-mic')));
+      await tester.pumpAndSettle();
+
+      String text() => tester
+          .widget<TextField>(find.byKey(const Key('pre-note-field')))
+          .controller!
+          .text;
+      expect(h.speech.listens, 1);
+      expect(text(), contains('pizza'));
+      expect(text(), contains('with extra cheese'));
+
+      await tester.enterText(find.byKey(const Key('pre-note-field')), 'edited');
+      await tester.tap(find.byKey(const Key('pre-analyze')));
+      await tester.pumpAndSettle();
+      expect(h.estimator.lastNote, 'edited');
+    });
+
+    testWidgets('an unavailable engine shows a message, typing still works', (
+      tester,
+    ) async {
+      h.speech.isAvailable = false;
+      await toDescribe(tester);
+      await tester.tap(find.byKey(const Key('pre-note-mic')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('speech-message')), findsOneWidget);
+      expect(h.speech.listens, 0);
+      await tester.enterText(find.byKey(const Key('pre-note-field')), 'typed');
+      await tester.tap(find.byKey(const Key('pre-analyze')));
+      await tester.pumpAndSettle();
+      expect(h.estimator.lastNote, 'typed');
+    });
   });
 }

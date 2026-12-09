@@ -26,8 +26,11 @@ class AnalysisResult {
 /// [AnalysisResult], or null when the user backs out. A failure keeps the
 /// photo and offers a retry.
 class AnalyzeScreen extends ConsumerStatefulWidget {
-  const AnalyzeScreen({super.key, required this.photo});
+  const AnalyzeScreen({super.key, required this.photo, this.note});
   final Uint8List photo;
+
+  /// Optional user description forwarded to the estimator.
+  final String? note;
 
   @override
   ConsumerState<AnalyzeScreen> createState() => _AnalyzeScreenState();
@@ -70,7 +73,7 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
         );
       }
       final jpeg = _prepared!;
-      final draft = await estimator.estimate(jpeg);
+      final draft = await estimator.estimate(jpeg, note: widget.note);
       final thumbnail = await prep.thumbnail(jpeg);
       if (!mounted) return;
       Navigator.of(

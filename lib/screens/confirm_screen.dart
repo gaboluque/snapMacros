@@ -10,6 +10,7 @@ import '../providers.dart';
 import '../services/macro_estimator.dart';
 import '../theme.dart';
 import '../widgets/macro_widgets.dart';
+import '../widgets/note_input.dart';
 
 /// Review, edit and save a meal. Nothing is written until Save.
 ///
@@ -209,9 +210,10 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Card(
+        margin: EdgeInsets.zero,
         color: _editing == i ? theme.colorScheme.secondaryContainer : null,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 4, 8),
+          padding: const EdgeInsets.fromLTRB(12, 4, 0, 8),
           child: Column(
             children: [
               Row(
@@ -225,20 +227,17 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                         _grams = false;
                       }),
                       child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(item.food, style: theme.textTheme.titleMedium),
-                            Text(
-                              '${fmt(item.grams)} g',
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Text(
+                          item.food,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium,
                         ),
                       ),
                     ),
                   ),
+                  const SizedBox(width: 8),
                   Text(
                     '${fmt(item.kcal)} kcal',
                     key: Key('item-kcal-$i'),
@@ -246,6 +245,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                   ),
                   IconButton(
                     key: Key('item-delete-$i'),
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.close),
                     tooltip: 'Remove item',
                     onPressed: () => _deleteItem(i),
@@ -256,24 +256,49 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                 children: [
                   IconButton.filledTonal(
                     key: Key('item-dec-$i'),
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.remove),
                     tooltip: 'Less',
                     onPressed: () => _nudge(i, -_step),
                   ),
-                  Expanded(
-                    child: Text(
-                      '${fmt(item.quantity)} ${item.unitLabel}',
-                      textAlign: TextAlign.center,
-                      style: theme.textTheme.titleSmall,
+                  const SizedBox(width: 6),
+                  SizedBox(
+                    width: 64,
+                    child: _NumberField(
+                      fieldKey: Key('item-qty-$i'),
+                      value: item.quantity,
+                      decimals: 2,
+                      onValid: (v) => _setItem(i, item.withQuantity(v)),
                     ),
                   ),
+                  const SizedBox(width: 6),
                   IconButton.filledTonal(
                     key: Key('item-inc-$i'),
+                    visualDensity: VisualDensity.compact,
                     icon: const Icon(Icons.add),
                     tooltip: 'More',
                     onPressed: () => _nudge(i, _step),
                   ),
-                  const SizedBox(width: 4),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item.unitLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  SizedBox(
+                    width: 76,
+                    child: _NumberField(
+                      fieldKey: Key('item-grams-$i'),
+                      value: item.grams,
+                      decimals: 1,
+                      suffix: 'g',
+                      onValid: (v) => _setItem(i, item.withGrams(v)),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
                 ],
               ),
               if (_editing == i) _editor(i),
@@ -313,45 +338,48 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
 
   Widget _header(BuildContext context) {
     final theme = Theme.of(context);
-    final height = MediaQuery.sizeOf(context).height * 0.3;
-    return SizedBox(
-      height: height,
-      width: double.infinity,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
-          if (widget.photo.isNotEmpty)
-            Image.memory(
-              widget.photo,
-              fit: BoxFit.cover,
-              gaplessPlayback: true,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
-          const DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.center,
-                end: Alignment.bottomCenter,
-                colors: [Color(0x00000000), Color(0xCC000000)],
+    return SliverAppBar(
+      pinned: true,
+      expandedHeight: 160,
+      title: Text(widget.editing ? 'Edit meal' : 'Confirm meal'),
+      flexibleSpace: FlexibleSpaceBar(
+        collapseMode: CollapseMode.pin,
+        background: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(color: theme.colorScheme.surfaceContainerHighest),
+            if (widget.photo.isNotEmpty)
+              Image.memory(
+                widget.photo,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.center,
+                  end: Alignment.bottomCenter,
+                  colors: [Color(0x00000000), Color(0xCC000000)],
+                ),
               ),
             ),
-          ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 12,
-            child: Text(
-              _meal.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.headlineSmall?.copyWith(
-                color: Colors.white,
-                fontWeight: FontWeight.w700,
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 8,
+              child: Text(
+                _meal.name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleLarge?.copyWith(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -389,19 +417,15 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.editing ? 'Edit meal' : 'Confirm meal'),
-      ),
       body: Column(
         children: [
           if (_busy) const LinearProgressIndicator(),
           Expanded(
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _header(context),
-                  Padding(
+            child: CustomScrollView(
+              slivers: [
+                _header(context),
+                SliverToBoxAdapter(
+                  child: Padding(
                     padding: const EdgeInsets.all(16),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,7 +442,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                               child: Text(
                                 '${fmt(_meal.kcal)} kcal',
                                 key: const Key('total-kcal'),
-                                style: theme.textTheme.displaySmall,
+                                style: theme.textTheme.headlineMedium,
                               ),
                             ),
                             Column(
@@ -459,7 +483,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
                         _confidence(),
                         if (_meal.assumptions.isNotEmpty)
                           Padding(
@@ -470,7 +494,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                               style: theme.textTheme.bodySmall,
                             ),
                           ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
                         Wrap(
                           key: const Key('meal-type'),
                           spacing: 8,
@@ -500,14 +524,14 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 8),
                         for (var i = 0; i < _meal.items.length; i++)
                           _itemCard(i),
                       ],
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ),
         ],
@@ -518,28 +542,22 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
         child: SafeArea(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
+            child: Row(
               children: [
-                Row(
-                  children: [
-                    TextButton(
-                      key: const Key('discard-button'),
-                      onPressed: _busy
-                          ? null
-                          : () => Navigator.of(context).pop(),
-                      child: const Text('Discard'),
-                    ),
-                    if (!widget.editing)
-                      TextButton(
-                        key: const Key('reanalyze-button'),
-                        onPressed: _busy ? null : _reanalyze,
-                        child: const Text('Re-analyze'),
-                      ),
-                  ],
+                IconButton(
+                  key: const Key('discard-button'),
+                  icon: const Icon(Icons.delete_outline),
+                  tooltip: 'Discard',
+                  onPressed: _busy ? null : () => Navigator.of(context).pop(),
                 ),
-                SizedBox(
-                  width: double.infinity,
+                if (!widget.editing)
+                  TextButton(
+                    key: const Key('reanalyze-button'),
+                    onPressed: _busy ? null : _reanalyze,
+                    child: const Text('Re-analyze'),
+                  ),
+                const SizedBox(width: 8),
+                Expanded(
                   child: FilledButton(
                     key: const Key('save-button'),
                     onPressed: _busy || _meal.items.isEmpty ? null : _save,
@@ -553,6 +571,82 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       ),
     );
   }
+}
+
+/// Tap-to-edit number. Valid positive input is reported at once; anything
+/// else is ignored and the field reverts to [value] on blur.
+class _NumberField extends StatefulWidget {
+  const _NumberField({
+    required this.fieldKey,
+    required this.value,
+    required this.decimals,
+    required this.onValid,
+    this.suffix,
+  });
+  final Key fieldKey;
+  final double value;
+  final int decimals;
+  final String? suffix;
+  final ValueChanged<double> onValid;
+
+  @override
+  State<_NumberField> createState() => _NumberFieldState();
+}
+
+class _NumberFieldState extends State<_NumberField> {
+  late final TextEditingController _c = TextEditingController(text: _show());
+  late final FocusNode _focus = FocusNode()..addListener(_onFocus);
+
+  String _show() {
+    final s = widget.value.toStringAsFixed(widget.decimals);
+    return s.contains('.') ? s.replaceFirst(RegExp(r'\.?0+$'), '') : s;
+  }
+
+  static double? _parse(String t) {
+    final v = double.tryParse(t.trim().replaceAll(',', '.'));
+    return v != null && v.isFinite && v > 0 ? v : null;
+  }
+
+  void _onFocus() {
+    if (!_focus.hasFocus) _c.text = _show();
+  }
+
+  @override
+  void didUpdateWidget(_NumberField old) {
+    super.didUpdateWidget(old);
+    // Keep what the user is typing when it already means the new value
+    // ("1.2" must not be rewritten to "1.2" rounded differently mid-edit).
+    final typed = _parse(_c.text);
+    final same =
+        typed != null &&
+        (typed - widget.value).abs() <= 1e-6 * widget.value.abs();
+    if (!same) _c.text = _show();
+  }
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    key: widget.fieldKey,
+    controller: _c,
+    focusNode: _focus,
+    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+    textAlign: TextAlign.center,
+    decoration: InputDecoration(
+      isDense: true,
+      suffixText: widget.suffix,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+    ),
+    onChanged: (t) {
+      final v = _parse(t);
+      if (v != null) widget.onValid(v);
+    },
+  );
 }
 
 class _NoteDialog extends StatefulWidget {
@@ -574,11 +668,12 @@ class _NoteDialogState extends State<_NoteDialog> {
   @override
   Widget build(BuildContext context) => AlertDialog(
     title: const Text('Re-analyze with a note'),
-    content: TextField(
-      key: const Key('note-field'),
+    content: NoteInput(
       controller: _controller,
+      fieldKey: const Key('note-field'),
+      micKey: const Key('note-mic'),
+      hint: '200 g chicken, 1 tbsp oil',
       autofocus: true,
-      decoration: const InputDecoration(hintText: '200 g chicken, 1 tbsp oil'),
     ),
     actions: [
       TextButton(

@@ -9,10 +9,30 @@ import 'package:snap_macros/screens/home_screen.dart';
 import 'package:snap_macros/models/meal.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:snap_macros/services/app_config.dart';
+import 'package:snap_macros/services/speech_input.dart';
 
 import 'fakes.dart';
 
+/// Synthetic speech engine: [transcript] is what one listening session yields.
+class FakeSpeechInput implements SpeechInput {
+  bool isAvailable = true;
+  String transcript = 'no onions';
+  int listens = 0;
+
+  @override
+  Future<bool> available() async => isAvailable;
+  @override
+  Stream<String> listen() {
+    listens++;
+    return Stream.value(transcript);
+  }
+
+  @override
+  Future<void> stop() async {}
+}
+
 class Harness {
+  final speech = FakeSpeechInput();
   final health = FakeHealthWriter();
   final repo = FakeMealRepository();
   FakeEstimator estimator = FakeEstimator();
@@ -40,6 +60,7 @@ class Harness {
           mealRepositoryProvider.overrideWithValue(repo),
           macroEstimatorProvider.overrideWithValue(estimator),
           photoSourceProvider.overrideWithValue(photos),
+          speechInputProvider.overrideWithValue(speech),
         ],
         child: MaterialApp(home: home),
       ),
@@ -48,11 +69,15 @@ class Harness {
   }
 
   /// Home first, then the confirm screen pushed on top, as the capture flow does.
-  Future<void> pumpConfirm(WidgetTester tester, Meal draft) async {
+  Future<void> pumpConfirm(
+    WidgetTester tester,
+    Meal draft, {
+    double height = 1100,
+  }) async {
     // The confirm screen is laid out for a real phone, not the 800x600 default,
     // and tall enough that the first items and their controls sit above the
     // sticky Save bar.
-    tester.view.physicalSize = const Size(412, 1100);
+    tester.view.physicalSize = Size(412, height);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await pump(tester, const HomeScreen());

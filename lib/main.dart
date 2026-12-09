@@ -15,6 +15,7 @@ import 'services/macro_estimator.dart';
 import 'services/meal_repository.dart';
 import 'services/photo_source.dart';
 import 'services/secure_store.dart';
+import 'services/speech_input.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -48,6 +49,7 @@ Future<void> main() async {
         ),
         macroEstimatorProvider.overrideWithValue(estimator),
         photoSourceProvider.overrideWithValue(ImagePickerPhotoSource()),
+        speechInputProvider.overrideWithValue(DeviceSpeechInput()),
       ],
       child: const SnapMacrosApp(),
     ),
