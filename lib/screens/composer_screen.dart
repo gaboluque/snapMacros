@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 
 import 'package:uuid/uuid.dart';
 
+import '../format.dart';
 import '../models/meal.dart';
 import '../providers.dart';
+import '../services/food_store.dart';
 import '../services/photo_source.dart';
 import '../theme.dart';
 import '../widgets/food_picker_sheet.dart';
@@ -43,7 +45,11 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
     super.dispose();
   }
 
-  bool get _canAnalyze => _text.text.trim().isNotEmpty || _photo != null;
+  /// Foods picked from My foods; merged into the meal, never sent to Claude.
+  final _foods = <FoodEntry>[];
+
+  bool get _hasInput => _text.text.trim().isNotEmpty || _photo != null;
+  bool get _canAnalyze => _hasInput || _foods.isNotEmpty;
 
   Future<void> _pick(Future<Uint8List?> Function(PhotoSource) pick) async {
     final bytes = await pick(ref.read(photoSourceProvider));
@@ -52,6 +58,26 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
   }
 
   Future<void> _analyze() async {
+    final picked = [for (final f in _foods) mealItemFromFood(f)];
+    if (!_hasInput) {
+      // Foods only: no Claude call and no API key.
+      final now = DateTime.now();
+      Navigator.of(context).pop(
+        AnalysisResult(
+          draft: Meal(
+            id: const Uuid().v4(),
+            name: _foods.first.name,
+            confidence: Confidence.high,
+            assumptions: '',
+            type: defaultMealTypeFor(now),
+            time: now,
+            items: picked,
+          ),
+          foodItems: picked.length,
+        ),
+      );
+      return;
+    }
     final text = _text.text.trim();
     final result = await Navigator.of(context).push<AnalysisResult>(
       MaterialPageRoute(
@@ -60,29 +86,67 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
       ),
     );
     if (result == null || !mounted) return;
-    Navigator.of(context).pop(result);
+    // One list to review: the picked foods, then Claude's items.
+    Navigator.of(context).pop(
+      AnalysisResult(
+        draft: result.draft.copyWith(items: [...picked, ...result.draft.items]),
+        photo: result.photo,
+        thumbnail: result.thumbnail,
+        foodItems: picked.length,
+      ),
+    );
   }
 
-  /// Starts a meal from one remembered food: no Claude call and no API key.
-  /// Any note or photo in the Composer is ignored; the draft is just the food.
-  Future<void> _fromFoods() async {
+  Future<void> _addFood() async {
     final foods = await ref.read(foodStoreProvider).list();
     if (!mounted) return;
     final picked = await showFoodPicker(context, foods);
     if (picked == null || !mounted) return;
-    final now = DateTime.now();
-    Navigator.of(context).pop(
-      AnalysisResult(
-        draft: Meal(
-          id: const Uuid().v4(),
-          name: picked.name,
-          confidence: Confidence.high,
-          assumptions: '',
-          type: defaultMealTypeFor(now),
-          time: now,
-          items: [mealItemFromFood(picked)],
-        ),
-      ),
+    setState(() => _foods.add(picked));
+  }
+
+  Widget _foodRows() {
+    final theme = Theme.of(context);
+    return Column(
+      children: [
+        for (var i = 0; i < _foods.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Container(
+              key: Key('composer-food-$i'),
+              padding: const EdgeInsets.only(left: Space.lg),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(Radii.field),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      _foods[i].name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleSmall,
+                    ),
+                  ),
+                  const SizedBox(width: Space.sm),
+                  Flexible(
+                    child: Text(
+                      '${fmtKcal(_foods[i].kcal)} kcal',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                  ),
+                  IconButton(
+                    key: Key('composer-food-remove-$i'),
+                    tooltip: 'Remove',
+                    icon: const Icon(Icons.close, size: 18),
+                    onPressed: () => setState(() => _foods.removeAt(i)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 
@@ -194,9 +258,10 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
                   ),
                   icon: const Icon(Icons.restaurant_menu),
                   label: const Text('Add from my foods'),
-                  onPressed: _fromFoods,
+                  onPressed: _addFood,
                 ),
               ),
+              _foodRows(),
               if (_photo != null) ...[
                 const SizedBox(height: Space.lg),
                 _thumb(),
@@ -217,7 +282,7 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
               child: FilledButton(
                 key: const Key('composer-analyze'),
                 onPressed: _canAnalyze ? _analyze : null,
-                child: const Text('Analyze'),
+                child: Text(_hasInput || _foods.isEmpty ? 'Analyze' : 'Review'),
               ),
             ),
           ),

@@ -27,11 +27,16 @@ class ConfirmScreen extends ConsumerStatefulWidget {
     this.photo,
     this.thumbnail,
     this.editing = false,
+    this.foodItems = 0,
   });
   final Meal draft;
   final Uint8List? photo;
   final Uint8List? thumbnail;
   final bool editing;
+
+  /// The first this-many items came from My foods: Re-analyze keeps them
+  /// and replaces only Claude's.
+  final int foodItems;
 
   @override
   ConsumerState<ConfirmScreen> createState() => _ConfirmScreenState();
@@ -52,6 +57,8 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   late List<double>
   _original; // Claude's quantity per item, for the slider range
   late List<double> _originalGrams; // same, for the grams slider range
+  /// Parallel to the items: true when the item came from My foods.
+  late List<bool> _fromFoods;
   int? _editing;
   // The expanded card edits this copy; totals only move on its Save.
   MealItem? _draft;
@@ -65,11 +72,18 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   @override
   void initState() {
     super.initState();
-    _adopt(widget.draft);
+    _adopt(
+      widget.draft,
+      fromFoods: [
+        for (var i = 0; i < widget.draft.items.length; i++)
+          i < widget.foodItems,
+      ],
+    );
   }
 
-  void _adopt(Meal meal) {
+  void _adopt(Meal meal, {required List<bool> fromFoods}) {
     _meal = meal;
+    _fromFoods = fromFoods;
     _original = meal.items.map((i) => i.quantity).toList();
     _originalGrams = meal.items.map((i) => i.grams).toList();
     _editing = null;
@@ -137,6 +151,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       _meal = _meal.copyWith(items: [..._meal.items, item]);
       _original.add(item.quantity);
       _originalGrams.add(item.grams);
+      _fromFoods.add(true);
     });
   }
 
@@ -172,6 +187,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     setState(() {
       _original.removeAt(i);
       _originalGrams.removeAt(i);
+      _fromFoods.removeAt(i);
       _meal = _meal.copyWith(items: items);
       final e = _editing;
       if (e == i) {
@@ -206,9 +222,19 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _busy = true);
     try {
+      // Items from My foods are the user's own values: Claude neither sees
+      // nor replaces them.
+      final foodItems = [
+        for (var i = 0; i < _meal.items.length; i++)
+          if (_fromFoods[i]) _meal.items[i],
+      ];
+      final claudeItems = [
+        for (var i = 0; i < _meal.items.length; i++)
+          if (!_fromFoods[i]) _meal.items[i],
+      ];
       final result = await ref
           .read(macroEstimatorProvider)
-          .estimate(_photo, note: note, currentItems: _meal.items);
+          .estimate(_photo, note: note, currentItems: claudeItems);
       if (!mounted) return;
       setState(
         () => _adopt(
@@ -216,8 +242,12 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
             name: result.name,
             confidence: result.confidence,
             assumptions: result.assumptions,
-            items: result.items,
+            items: [...foodItems, ...result.items],
           ),
+          fromFoods: [
+            for (var i = 0; i < foodItems.length + result.items.length; i++)
+              i < foodItems.length,
+          ],
         ),
       );
     } on EstimatorException catch (e) {

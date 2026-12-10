@@ -120,6 +120,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         draft: result.draft,
         photo: result.photo,
         thumbnail: result.thumbnail,
+        foodItems: result.foodItems,
       ),
     );
     await _load();

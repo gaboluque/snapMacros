@@ -10,13 +10,21 @@ import '../services/macro_estimator.dart';
 
 /// What the capture flow hands to the confirm screen.
 class AnalysisResult {
-  const AnalysisResult({required this.draft, this.photo, this.thumbnail});
+  const AnalysisResult({
+    required this.draft,
+    this.photo,
+    this.thumbnail,
+    this.foodItems = 0,
+  });
   final Meal draft;
 
   /// The prepared (downscaled) JPEG, kept for "Re-analyze with a note".
   /// Null for a text-only meal.
   final Uint8List? photo;
   final Uint8List? thumbnail;
+
+  /// How many leading items of [draft] came from My foods, not Claude.
+  final int foodItems;
 }
 
 /// Prepares the photo (if any) and asks Claude, showing "Estimating…". Pops
