@@ -97,7 +97,9 @@ class SuggestionsController extends Notifier<SuggestionsState> {
       state = SuggestionsState(results: results);
     } on EstimatorException catch (e) {
       state = SuggestionsState(error: e.message);
-    } on Exception catch (e) {
+    } catch (e) {
+      // Errors too (StateError, TypeError from storage): loading must never
+      // stick and block Suggest for the session.
       developer.log('Suggest failed: ${e.runtimeType}');
       state = const SuggestionsState(error: 'Something went wrong, try again');
     }

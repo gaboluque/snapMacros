@@ -20,8 +20,12 @@ class IdeasScreen extends ConsumerStatefulWidget {
     super.key,
     required this.onOpenSettings,
     required this.onLogIt,
+    this.refreshToken = 0,
   });
   final Future<void> Function() onOpenSettings;
+
+  /// Home bumps it whenever it reloads today's meals, so the strip follows.
+  final int refreshToken;
   final void Function(String text) onLogIt;
 
   @override
@@ -31,6 +35,7 @@ class IdeasScreen extends ConsumerStatefulWidget {
 class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   final _note = TextEditingController();
   Uint8List? _photo;
+  bool _busy = false;
   MacroGoals _goals = const MacroGoals();
   MacroTotals _totals = const MacroTotals();
 
@@ -38,6 +43,12 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   void initState() {
     super.initState();
     _loadToday();
+  }
+
+  @override
+  void didUpdateWidget(IdeasScreen old) {
+    super.didUpdateWidget(old);
+    if (old.refreshToken != widget.refreshToken) _loadToday();
   }
 
   @override
@@ -74,6 +85,17 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   }
 
   Future<void> _suggest() async {
+    // Set before any await: a second quick tap must not start a second call.
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await _suggestOnce();
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _suggestOnce() async {
     // Same gate as Analyze: no key, no call.
     if (await ref.read(appConfigProvider).apiKey() == null) {
       if (!mounted) return;
@@ -350,7 +372,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
         const SizedBox(height: Space.lg),
         FilledButton(
           key: const Key('ideas-suggest'),
-          onPressed: s.loading ? null : _suggest,
+          onPressed: s.loading || _busy ? null : _suggest,
           child: s.loading
               ? const SizedBox(
                   key: Key('ideas-loading'),

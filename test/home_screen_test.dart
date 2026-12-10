@@ -258,6 +258,21 @@ void main() {
       expect(bar(tester, 'fat').color, isNot(scheme.primary));
     });
 
+    testWidgets('exactly at the goal counts as reached: neutral, full', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setMacroGoals(const MacroGoals(fatG: 10));
+      h.repo.meals.add(meal(id: 'a', items: [item(400, 25, 50, 10)]));
+      await h.pump(tester, const HomeScreen());
+      expect(textOf(tester, 'daily-total-fat'), '10 / 10 g');
+      final scheme = Theme.of(
+        tester.element(find.byKey(const Key('macro-bar-fat'))),
+      ).colorScheme;
+      expect(bar(tester, 'fat').value, 1);
+      expect(bar(tester, 'fat').color, scheme.onSurfaceVariant);
+    });
+
     testWidgets('an existing kcal goal still works untouched', (tester) async {
       await h.init();
       await h.config.setDailyGoalKcal(2000);

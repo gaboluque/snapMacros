@@ -35,6 +35,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _loaded = false;
   int? _goal;
   MacroGoals _goals = const MacroGoals();
+  int _loads = 0; // bumped on every reload; Ideas refreshes its strip on it
   int _tab = 0; // 0 Today, 1 My foods, 2 Ideas
 
   /// Swiped away but not yet deleted: the undo window is still open.
@@ -65,6 +66,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         for (final m in meals)
           if (!_pending.contains(m.id)) m,
       ];
+      _loads++;
       _goals = goals;
       _goal = goals.kcal;
       _status = status;
@@ -663,6 +665,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         0 => _today(),
         1 => const MyFoodsScreen(),
         _ => IdeasScreen(
+          refreshToken: _loads,
           onOpenSettings: _openSettings,
           onLogIt: (text) => _logMeal(initialText: text),
         ),

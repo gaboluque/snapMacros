@@ -75,6 +75,69 @@ void main() {
     });
   });
 
+  group('refresh and robustness', () {
+    testWidgets('Left today refreshes after Log it saves a meal', (t) async {
+      await h.config.setMacroGoals(const MacroGoals(kcal: 2000));
+      h.estimator.result = meal(id: 'new'); // 365 kcal
+      await openIdeas(t);
+      await suggest(t);
+      expect(textOf(t, 'left-kcal'), '2000 kcal left');
+      await t.tap(find.byKey(const Key('suggestion-0')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('suggestion-log-it')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('composer-analyze')));
+      await t.pumpAndSettle();
+      await t.tap(find.byKey(const Key('save-button')));
+      await t.pumpAndSettle();
+      expect(h.repo.added, hasLength(1));
+      expect(find.byKey(const Key('suggestion-0')), findsOneWidget);
+      expect(textOf(t, 'left-kcal'), '1635 kcal left');
+    });
+
+    testWidgets('a double tap on Suggest sends one request', (t) async {
+      h.estimator.suggestGate = Completer<void>();
+      await openIdeas(t);
+      final button = find.byKey(const Key('ideas-suggest'));
+      await t.tap(button);
+      await t.tap(button);
+      await t.pump();
+      h.estimator.suggestGate!.complete();
+      await t.pumpAndSettle();
+      expect(h.estimator.suggestCalls, 1);
+    });
+
+    testWidgets('an unexpected Error ends loading and offers Retry', (t) async {
+      h.estimator.suggestError = StateError('storage');
+      await openIdeas(t);
+      await suggest(t);
+      expect(find.byKey(const Key('ideas-error')), findsOneWidget);
+      expect(find.byKey(const Key('ideas-loading')), findsNothing);
+      expect(
+        t
+            .widget<FilledButton>(find.byKey(const Key('ideas-suggest')))
+            .onPressed,
+        isNotNull,
+      );
+    });
+
+    testWidgets('dictation fills the Ideas note', (t) async {
+      h.speech.transcript = 'tomatoes and feta';
+      await openIdeas(t);
+      await t.tap(find.byKey(const Key('ideas-mic')));
+      await t.pumpAndSettle();
+      expect(
+        t
+            .widget<TextField>(find.byKey(const Key('ideas-field')))
+            .controller!
+            .text,
+        'tomatoes and feta',
+      );
+      await t.tap(find.byKey(const Key('ideas-mic'))); // stop
+      await t.pumpAndSettle();
+    });
+  });
+
   group('suggest', () {
     testWidgets('sends goals, totals, meals, note and one photo', (t) async {
       await h.config.setMacroGoals(const MacroGoals(kcal: 2000));
