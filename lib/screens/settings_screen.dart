@@ -7,6 +7,7 @@ import '../services/app_config.dart';
 import '../services/health_writer.dart';
 import '../services/macro_estimator.dart';
 import '../theme.dart';
+import 'privacy_screen.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
@@ -322,6 +323,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _modelTile(haikuModel, 'Haiku, faster and cheaper'),
             ], pad: false),
             _section('Health Connect', [_statusRow()]),
+            _section('Privacy', [
+              ListTile(
+                key: const Key('privacy-tile'),
+                contentPadding: EdgeInsets.zero,
+                title: const Text('What is sent, and where'),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const PrivacyScreen(),
+                  ),
+                ),
+              ),
+            ], pad: false),
             _section('Daily goals', [
               TextField(
                 key: const Key('goal-field'),

@@ -27,7 +27,9 @@ class HomeScreen extends ConsumerStatefulWidget {
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
 }
 
-const _undoWindow = Duration(seconds: 4);
+/// Long enough to notice and react: the real delete also removes the Health
+/// Connect record.
+const _undoWindow = Duration(seconds: 7);
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   List<Meal> _meals = const [];
@@ -35,6 +37,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _loaded = false;
   int? _goal;
   MacroGoals _goals = const MacroGoals();
+  bool _hasKey = true;
+  bool _firstRunDismissed = true;
   int _loads = 0; // bumped on every reload; Ideas refreshes its strip on it
   int _tab = 0; // 0 Today, 1 My foods, 2 Ideas
 
@@ -59,7 +63,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _load() async {
     final meals = await ref.read(mealRepositoryProvider).forDay(DateTime.now());
     final status = await ref.read(healthWriterProvider).status();
-    final goals = await ref.read(appConfigProvider).macroGoals();
+    final config = ref.read(appConfigProvider);
+    final goals = await config.macroGoals();
+    final hasKey = await config.apiKey() != null;
     if (!mounted) return;
     setState(() {
       _meals = [
@@ -67,6 +73,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           if (!_pending.contains(m.id)) m,
       ];
       _loads++;
+      _hasKey = hasKey;
+      _firstRunDismissed = config.firstRunDismissed();
       _goals = goals;
       _goal = goals.kcal;
       _status = status;
@@ -83,31 +91,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _logMeal({String? initialText}) async {
-    // Blocked before the composer opens when there is no key to use it with.
-    if (await ref.read(appConfigProvider).apiKey() == null) {
-      if (!mounted) return;
-      final open = await showDialog<bool>(
-        context: context,
-        builder: (_) => AlertDialog(
-          key: const Key('settings-prompt'),
-          title: const Text('API key needed'),
-          content: const Text('Add your Anthropic API key in Settings first.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const Key('settings-prompt-open'),
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Open Settings'),
-            ),
-          ],
-        ),
-      );
-      if (open == true) await _openSettings();
-      return;
-    }
+    // No key check here: foods-only logging needs none. The Composer asks for
+    // a key (and consent) when it is about to call Claude.
     if (!mounted) return;
     final result = await Navigator.of(context).push<AnalysisResult>(
       MaterialPageRoute(
@@ -626,10 +611,89 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ),
   );
 
+  bool get _showFirstRun =>
+      _loaded &&
+      !_firstRunDismissed &&
+      (!_hasKey || _status != HealthStatus.ready);
+
+  Widget _step(bool done, String text, {Key? doneKey, Widget? action}) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: Space.sm),
+      child: Row(
+        children: [
+          Icon(
+            done ? Icons.check_circle : Icons.radio_button_unchecked,
+            key: done ? doneKey : null,
+            color: done ? scheme.primary : scheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: Space.md),
+          Expanded(child: Text(text)),
+          if (!done && action != null) action,
+        ],
+      ),
+    );
+  }
+
+  /// Two things stand between a new user and a logged meal: a key and the
+  /// Health Connect permission. Goes away once both are done, or when closed.
+  Widget _firstRun() {
+    final theme = Theme.of(context);
+    return Card(
+      key: const Key('first-run-card'),
+      child: Padding(
+        padding: const EdgeInsets.all(Space.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Get started', style: theme.textTheme.titleMedium),
+            _step(
+              _hasKey,
+              'Add your Anthropic API key',
+              doneKey: const Key('first-run-key-done'),
+              action: TextButton(
+                key: const Key('first-run-settings'),
+                style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+                onPressed: _openSettings,
+                child: const Text('Settings'),
+              ),
+            ),
+            _step(
+              _status == HealthStatus.ready,
+              'Allow nutrition access in Health Connect',
+              doneKey: const Key('first-run-health-done'),
+              action: TextButton(
+                key: const Key('first-run-health'),
+                style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+                onPressed: _fixHealth,
+                child: const Text('Fix'),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                key: const Key('first-run-dismiss'),
+                style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
+                onPressed: () async {
+                  await ref.read(appConfigProvider).setFirstRunDismissed();
+                  await _load();
+                },
+                child: const Text('Dismiss'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _today() => ListView(
     padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, 96),
     children: [
-      if (_status != HealthStatus.ready) ...[
+      if (_showFirstRun) ...[
+        _firstRun(),
+        const SizedBox(height: 12),
+      ] else if (_status != HealthStatus.ready) ...[
         _banner(),
         const SizedBox(height: 12),
       ],
@@ -672,19 +736,26 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
         ],
       ),
-      // Rebuilt on every switch so the foods list is fresh after logging.
-      body: switch (_tab) {
-        0 => _today(),
-        1 => const MyFoodsScreen(),
-        _ => IdeasScreen(
-          refreshToken: _loads,
-          onOpenSettings: _openSettings,
-          onLogIt: (text) => _logMeal(initialText: text),
-        ),
-      },
+      // All tabs stay alive (note, photo, search and scroll survive a
+      // switch); My foods and Ideas reload on `_loads` and when selected.
+      body: IndexedStack(
+        index: _tab,
+        children: [
+          _today(),
+          MyFoodsScreen(refreshToken: _loads),
+          IdeasScreen(
+            refreshToken: _loads,
+            onOpenSettings: _openSettings,
+            onLogIt: (text) => _logMeal(initialText: text),
+          ),
+        ],
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
-        onDestinationSelected: (i) => setState(() => _tab = i),
+        onDestinationSelected: (i) => setState(() {
+          _tab = i;
+          _loads++; // fresh foods and totals when a tab is shown
+        }),
         destinations: const [
           NavigationDestination(
             key: Key('tab-today'),

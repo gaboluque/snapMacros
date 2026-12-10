@@ -82,21 +82,15 @@ void main() {
   });
 
   group('no API key', () {
-    testWidgets('Log a meal is blocked with a prompt to Settings', (
+    testWidgets('Log a meal opens the composer even without a key', (
       tester,
     ) async {
       await h.init(apiKey: null);
       await h.pump(tester, const HomeScreen());
-
       await tester.tap(find.byKey(const Key('log-meal')));
       await tester.pumpAndSettle();
-
-      expect(find.byType(ComposerScreen), findsNothing);
-      expect(find.byKey(const Key('settings-prompt')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('settings-prompt-open')));
-      await tester.pumpAndSettle();
-      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.byType(ComposerScreen), findsOneWidget);
+      expect(find.byKey(const Key('settings-prompt')), findsNothing);
     });
 
     testWidgets('with a key Log a meal opens the composer', (tester) async {
@@ -473,10 +467,22 @@ void main() {
       await swipe(tester);
 
       // Past the undo window, then look while the error snackbar is open.
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 8));
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byKey(const Key('meal-a')), findsOneWidget);
       expect(find.textContaining('Kept'), findsOneWidget);
+    });
+
+    testWidgets('the undo window is 7 seconds', (tester) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a', synced: true));
+      await h.pump(tester, const HomeScreen());
+      await swipe(tester);
+      await tester.pump(const Duration(seconds: 5));
+      expect(h.repo.meals, hasLength(1), reason: 'still undoable at 5 s');
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(h.repo.meals, isEmpty);
     });
 
     testWidgets('the failure offers "Remove from app only"', (tester) async {
@@ -486,7 +492,7 @@ void main() {
         ..deleteFails = true;
       await h.pump(tester, const HomeScreen());
       await swipe(tester);
-      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 8));
       await tester.pump(const Duration(milliseconds: 500));
       await tester.tap(find.byKey(const Key('remove-local')));
       await tester.pumpAndSettle();

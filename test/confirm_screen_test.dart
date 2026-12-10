@@ -30,11 +30,9 @@ Future<void> saveItem(WidgetTester t, int i) async {
   await t.pumpAndSettle();
 }
 
-/// Delete from the expanded card and accept the confirmation.
+/// Delete from the item editor: immediate, with an Undo snackbar.
 Future<void> deleteItem(WidgetTester t, int i) async {
   await t.tap(find.byKey(Key('item-delete-$i')));
-  await t.pumpAndSettle();
-  await t.tap(find.byKey(const Key('delete-confirm')));
   await t.pumpAndSettle();
 }
 
@@ -921,19 +919,22 @@ void main() {
     });
   });
 
-  group('delete confirmation (AC2)', () {
-    testWidgets('asks first and Cancel keeps the item', (tester) async {
+  group('item delete (undo instead of asking)', () {
+    testWidgets('deleting is immediate and Undo brings the item back', (
+      tester,
+    ) async {
       await h.pumpConfirm(tester, meal());
       await expand(tester, 0);
       await tester.tap(find.byKey(const Key('item-delete-0')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('delete-confirm')), findsOneWidget);
-      expect(find.byKey(const Key('item-1')), findsOneWidget);
-
-      await tester.tap(find.byKey(const Key('delete-cancel')));
-      await tester.pumpAndSettle();
       expect(find.byKey(const Key('delete-confirm')), findsNothing);
+      expect(textOf(tester, 'total-kcal'), contains('165'));
+      expect(find.byKey(const Key('undo-delete-item')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('undo-delete-item')));
+      await tester.pumpAndSettle();
       expect(textOf(tester, 'total-kcal'), contains('365'));
+      expect(textOf(tester, 'item-kcal-0'), contains('200'));
       expect(find.byKey(const Key('item-1')), findsOneWidget);
     });
 

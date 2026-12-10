@@ -52,6 +52,7 @@ Future<void> pumpHome(
         photoSourceProvider.overrideWithValue(PickingPhotoSource()),
         imagePrepProvider.overrideWithValue(prep),
         speechInputProvider.overrideWithValue(h.speech),
+        foodStoreProvider.overrideWithValue(h.foods),
       ],
       child: MaterialApp(home: home ?? const HomeScreen()),
     ),

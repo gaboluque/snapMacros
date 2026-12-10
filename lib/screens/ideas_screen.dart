@@ -9,6 +9,7 @@ import '../providers.dart';
 import '../services/app_config.dart';
 import '../services/photo_source.dart';
 import '../theme.dart';
+import '../widgets/claude_gate.dart';
 import '../widgets/macro_widgets.dart';
 import '../widgets/note_input.dart';
 
@@ -96,31 +97,9 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
   }
 
   Future<void> _suggestOnce() async {
-    // Same gate as Analyze: no key, no call.
-    if (await ref.read(appConfigProvider).apiKey() == null) {
-      if (!mounted) return;
-      final open = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          key: const Key('settings-prompt'),
-          title: const Text('API key needed'),
-          content: const Text('Add your Anthropic API key in Settings first.'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              key: const Key('settings-prompt-open'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('Open Settings'),
-            ),
-          ],
-        ),
-      );
-      if (open == true) await _settings();
-      return;
-    }
+    // Same gate as Analyze: no key or no consent, no call.
+    if (!await ensureClaudeReady(context, ref, openSettings: _settings)) return;
+    if (!mounted) return;
     final text = _note.text.trim();
     await _loadToday();
     await ref

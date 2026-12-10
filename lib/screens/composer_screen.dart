@@ -11,9 +11,11 @@ import '../providers.dart';
 import '../services/food_store.dart';
 import '../services/photo_source.dart';
 import '../theme.dart';
+import '../widgets/claude_gate.dart';
 import '../widgets/food_picker_sheet.dart';
 import '../widgets/note_input.dart';
 import 'analyze_screen.dart';
+import 'settings_screen.dart';
 
 /// One screen to describe a meal: type or dictate, and/or attach a photo.
 /// Analyze is enabled when there is text or a photo. Pops with the
@@ -48,6 +50,35 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
   /// Foods picked from My foods; merged into the meal, never sent to Claude.
   final _foods = <FoodEntry>[];
 
+  /// Anything the user would lose by leaving.
+  bool get _dirty =>
+      _text.text.trim() != (widget.initialText ?? '').trim() ||
+      _photo != null ||
+      _foods.isNotEmpty;
+
+  Future<void> _confirmLeave() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Discard this meal?'),
+        content: const Text('What you entered here will be lost.'),
+        actions: [
+          TextButton(
+            key: const Key('composer-discard-keep'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Keep editing'),
+          ),
+          FilledButton(
+            key: const Key('composer-discard-confirm'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Discard'),
+          ),
+        ],
+      ),
+    );
+    if (leave == true && mounted) Navigator.of(context).pop();
+  }
+
   bool get _hasInput => _text.text.trim().isNotEmpty || _photo != null;
   bool get _canAnalyze => _hasInput || _foods.isNotEmpty;
 
@@ -78,6 +109,17 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
       );
       return;
     }
+    // Key and consent are checked here, only when Claude is really needed.
+    if (!await ensureClaudeReady(
+      context,
+      ref,
+      openSettings: () => Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+    )) {
+      return;
+    }
+    if (!mounted) return;
     final text = _text.text.trim();
     final result = await Navigator.of(context).push<AnalysisResult>(
       MaterialPageRoute(
@@ -204,90 +246,98 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
   // The body (not bottomNavigationBar) holds the Analyze bar: the Scaffold
   // shrinks the body by the keyboard inset, a bottom bar would stay behind it.
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Log a meal')),
-    body: Column(
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(
-              Space.page,
-              Space.sm,
-              Space.page,
-              Space.lg,
-            ),
-            children: [
-              NoteInput(
-                controller: _text,
-                fieldKey: const Key('composer-field'),
-                micKey: const Key('composer-mic'),
-                hint: 'What did you eat? e.g. 200 g chicken, 1 tbsp oil',
-                autofocus: true,
-                minLines: 5,
-                maxLines: 10,
+  Widget build(BuildContext context) => PopScope(
+    canPop: !_dirty,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) _confirmLeave();
+    },
+    child: Scaffold(
+      appBar: AppBar(title: const Text('Log a meal')),
+      body: Column(
+        children: [
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(
+                Space.page,
+                Space.sm,
+                Space.page,
+                Space.lg,
               ),
-              const SizedBox(height: Space.lg),
-              Row(
-                children: [
-                  _photoButton(
-                    const Key('composer-camera'),
-                    Icons.photo_camera_outlined,
-                    'Camera',
-                    () => _pick((s) => s.fromCamera()),
-                  ),
-                  const SizedBox(width: Space.md),
-                  _photoButton(
-                    const Key('composer-gallery'),
-                    Icons.photo_library_outlined,
-                    'Gallery',
-                    () => _pick((s) => s.fromGallery()),
-                  ),
-                ],
-              ),
-              const SizedBox(height: Space.md),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.tonalIcon(
-                  key: const Key('composer-add-from-foods'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, 56),
-                    maximumSize: const Size(double.infinity, 56),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(Radii.field),
+              children: [
+                NoteInput(
+                  controller: _text,
+                  fieldKey: const Key('composer-field'),
+                  micKey: const Key('composer-mic'),
+                  hint: 'What did you eat? e.g. 200 g chicken, 1 tbsp oil',
+                  autofocus: true,
+                  minLines: 5,
+                  maxLines: 10,
+                ),
+                const SizedBox(height: Space.lg),
+                Row(
+                  children: [
+                    _photoButton(
+                      const Key('composer-camera'),
+                      Icons.photo_camera_outlined,
+                      'Camera',
+                      () => _pick((s) => s.fromCamera()),
                     ),
+                    const SizedBox(width: Space.md),
+                    _photoButton(
+                      const Key('composer-gallery'),
+                      Icons.photo_library_outlined,
+                      'Gallery',
+                      () => _pick((s) => s.fromGallery()),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: Space.md),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.tonalIcon(
+                    key: const Key('composer-add-from-foods'),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(64, 56),
+                      maximumSize: const Size(double.infinity, 56),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(Radii.field),
+                      ),
+                    ),
+                    icon: const Icon(Icons.restaurant_menu),
+                    label: const Text('Add from my foods'),
+                    onPressed: _addFood,
                   ),
-                  icon: const Icon(Icons.restaurant_menu),
-                  label: const Text('Add from my foods'),
-                  onPressed: _addFood,
+                ),
+                _foodRows(),
+                if (_photo != null) ...[
+                  const SizedBox(height: Space.lg),
+                  _thumb(),
+                ],
+              ],
+            ),
+          ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.page,
+                Space.sm,
+                Space.page,
+                Space.lg,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('composer-analyze'),
+                  onPressed: _canAnalyze ? _analyze : null,
+                  child: Text(
+                    _hasInput || _foods.isEmpty ? 'Analyze' : 'Review',
+                  ),
                 ),
               ),
-              _foodRows(),
-              if (_photo != null) ...[
-                const SizedBox(height: Space.lg),
-                _thumb(),
-              ],
-            ],
-          ),
-        ),
-        SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Space.page,
-              Space.sm,
-              Space.page,
-              Space.lg,
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('composer-analyze'),
-                onPressed: _canAnalyze ? _analyze : null,
-                child: Text(_hasInput || _foods.isEmpty ? 'Analyze' : 'Review'),
-              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

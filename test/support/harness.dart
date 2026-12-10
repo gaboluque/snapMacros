@@ -67,8 +67,16 @@ class Harness {
   late AppConfig config;
 
   /// [apiKey] null means no key is configured anywhere.
-  Future<void> init({String? apiKey = 'test-key'}) async {
-    SharedPreferences.setMockInitialValues({});
+  Future<void> init({
+    String? apiKey = 'test-key',
+    bool privacyAccepted = true,
+    bool firstRunDismissed = true,
+  }) async {
+    if (apiKey == null) secure.values.remove(apiKeyStorageKey);
+    SharedPreferences.setMockInitialValues({
+      if (privacyAccepted) 'privacy_accepted': true,
+      if (firstRunDismissed) 'first_run_dismissed': true,
+    });
     if (apiKey != null) secure.values[apiKeyStorageKey] = apiKey;
     config = AppConfig(
       secure: secure,
@@ -77,7 +85,13 @@ class Harness {
     );
   }
 
-  Future<void> pump(WidgetTester tester, Widget home) async {
+  /// [home] is wrapped in a MaterialApp, unless [wrap] is false (pass the
+  /// real SnapMacrosApp, which has its own).
+  Future<void> pump(
+    WidgetTester tester,
+    Widget home, {
+    bool wrap = true,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -90,7 +104,7 @@ class Harness {
           foodStoreProvider.overrideWithValue(foods),
           speechInputProvider.overrideWithValue(speech),
         ],
-        child: MaterialApp(home: home),
+        child: wrap ? MaterialApp(home: home) : home,
       ),
     );
     await tester.pumpAndSettle();

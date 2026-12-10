@@ -48,6 +48,8 @@ class AppConfig {
   static const _modelKey = 'model';
   // The kcal key predates macro goals and is kept as is: no migration.
   static const _goalKey = 'daily_goal_kcal';
+  static const _privacyKey = 'privacy_accepted';
+  static const _firstRunKey = 'first_run_dismissed';
   static const _proteinKey = 'daily_goal_protein_g';
   static const _carbsKey = 'daily_goal_carbs_g';
   static const _fatKey = 'daily_goal_fat_g';
@@ -97,4 +99,12 @@ class AppConfig {
     await put(_carbsKey, g.carbsG);
     await put(_fatKey, g.fatG);
   }
+
+  /// The user has seen what is sent to Anthropic and agreed to it.
+  bool privacyAccepted() => prefs.getBool(_privacyKey) ?? false;
+  Future<void> setPrivacyAccepted() => prefs.setBool(_privacyKey, true);
+
+  /// The Home first-run card was closed by hand.
+  bool firstRunDismissed() => prefs.getBool(_firstRunKey) ?? false;
+  Future<void> setFirstRunDismissed() => prefs.setBool(_firstRunKey, true);
 }

@@ -17,6 +17,7 @@ import 'services/meal_repository.dart';
 import 'services/photo_source.dart';
 import 'services/secure_store.dart';
 import 'services/speech_input.dart';
+import 'screens/privacy_screen.dart';
 import 'theme.dart';
 
 Future<void> main() async {
@@ -69,6 +70,11 @@ class SnapMacrosApp extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: buildTheme(Brightness.light),
     darkTheme: buildTheme(Brightness.dark),
-    home: const HomeScreen(),
+    // Health Connect's privacy-policy link starts the app on '/privacy'
+    // (MainActivity.getInitialRoute): Home underneath, Privacy on top.
+    routes: {
+      '/': (_) => const HomeScreen(),
+      '/privacy': (_) => const PrivacyScreen(),
+    },
   );
 }

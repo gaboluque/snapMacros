@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:developer' as developer;
 import 'dart:math' as math;
 
@@ -54,6 +55,9 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   }
 
   late Meal _meal;
+
+  /// What the screen opened with: a saved meal is dirty only once changed.
+  late final String _initialJson = jsonEncode(widget.draft.toJson());
   late List<double>
   _original; // Claude's quantity per item, for the slider range
   late List<double> _originalGrams; // same, for the grams slider range
@@ -155,29 +159,38 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     });
   }
 
-  Future<void> _confirmDelete(int i, BuildContext sheet) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove this item?'),
-        content: Text(_meal.items[i].food),
-        actions: [
-          TextButton(
-            key: const Key('delete-cancel'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            key: const Key('delete-confirm'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
+  /// Removes the item at once (no dialog): it is cheap to undo while the
+  /// meal is still a draft, so Undo is offered instead of asking.
+  void _removeItem(int i, BuildContext sheet) {
+    final messenger = ScaffoldMessenger.of(context);
+    final item = _meal.items[i];
+    final qty = _original[i];
+    final grams = _originalGrams[i];
+    final food = _fromFoods[i];
     _deleteItem(i);
     if (sheet.mounted) Navigator.of(sheet).pop();
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Removed ${item.food}'),
+        duration: const Duration(seconds: 7),
+        action: SnackBarAction(
+          key: const Key('undo-delete-item'),
+          label: 'Undo',
+          onPressed: () {
+            if (!mounted) return;
+            setState(() {
+              final at = math.min(i, _meal.items.length);
+              final items = List.of(_meal.items)..insert(at, item);
+              _meal = _meal.copyWith(items: items);
+              _original.insert(at, qty);
+              _originalGrams.insert(at, grams);
+              _fromFoods.insert(at, food);
+            });
+          },
+        ),
+      ),
+    );
   }
 
   void _setDraft(MealItem item) => _update(() => _draft = item);
@@ -279,8 +292,26 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
           content: Text(
             saved.synced
                 ? 'Logged to Health Connect'
-                : 'Saved, but not synced to Health Connect. Retry from Home.',
+                : 'Saved, but not synced to Health Connect.',
           ),
+          action: saved.synced
+              ? null
+              : SnackBarAction(
+                  key: const Key('save-retry'),
+                  label: 'Retry',
+                  onPressed: () async {
+                    final again = await repo.retrySync(saved.id);
+                    messenger.showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          again?.synced == true
+                              ? 'Logged to Health Connect'
+                              : 'Still not synced. Try again from Home.',
+                        ),
+                      ),
+                    );
+                  },
+                ),
         ),
       );
       navigator.pop();
@@ -582,7 +613,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                     foregroundColor: theme.colorScheme.error,
                     minimumSize: const Size(0, 48),
                   ),
-                  onPressed: () => _confirmDelete(i, sheet),
+                  onPressed: () => _removeItem(i, sheet),
                   child: const Text('Delete'),
                 ),
               ),
@@ -978,162 +1009,174 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Scaffold(
-      body: Column(
-        children: [
-          if (_busy) const LinearProgressIndicator(),
-          Expanded(
-            child: CustomScrollView(
-              slivers: [
-                _header(context),
-                SliverToBoxAdapter(
-                  child: Padding(
-                    padding: const EdgeInsets.all(Space.page),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (_busy)
-                          const Padding(
-                            padding: EdgeInsets.only(bottom: 8),
-                            child: Text('Estimating…', key: Key('estimating')),
-                          ),
-                        Text(
-                          '${fmtKcal(_meal.kcal)} kcal',
-                          key: const Key('total-kcal'),
-                          style: theme.textTheme.displaySmall,
-                        ),
-                        const SizedBox(height: Space.md),
-                        Row(
-                          children: [
-                            _macroTile(
-                              'Protein',
-                              'protein',
-                              _meal.proteinG,
-                              MacroColors.protein,
-                            ),
-                            const SizedBox(width: Space.sm),
-                            _macroTile(
-                              'Carbs',
-                              'carbs',
-                              _meal.carbsG,
-                              MacroColors.carbs,
-                            ),
-                            const SizedBox(width: Space.sm),
-                            _macroTile(
-                              'Fat',
-                              'fat',
-                              _meal.fatG,
-                              MacroColors.fat,
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: Space.sm),
-                        Wrap(
-                          spacing: Space.lg,
-                          children: [
-                            _secondary('fiber', 'Fiber', _meal.fiberG),
-                            _secondary('sugar', 'Sugar', _meal.sugarG),
-                          ],
-                        ),
-                        const SizedBox(height: Space.lg),
-                        _confidence(),
-                        if (_meal.assumptions.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(
-                              top: Space.xs,
-                              left: 28,
-                            ),
-                            child: Text(
-                              _meal.assumptions,
-                              key: const Key('assumptions'),
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ),
-                        const SizedBox(height: Space.lg),
-                        SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<MealType>(
-                            key: const Key('meal-type'),
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                              padding: WidgetStatePropertyAll(
-                                EdgeInsets.symmetric(horizontal: Space.xs),
+    // A new meal is a paid-for estimate nobody has saved yet; a saved one is
+    // only at risk once edited. Back asks before dropping either.
+    final dirty = !widget.editing || jsonEncode(_meal.toJson()) != _initialJson;
+    return PopScope(
+      canPop: !dirty || _busy,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _confirmDiscard();
+      },
+      child: Scaffold(
+        body: Column(
+          children: [
+            if (_busy) const LinearProgressIndicator(),
+            Expanded(
+              child: CustomScrollView(
+                slivers: [
+                  _header(context),
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.all(Space.page),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          if (_busy)
+                            const Padding(
+                              padding: EdgeInsets.only(bottom: 8),
+                              child: Text(
+                                'Estimating…',
+                                key: Key('estimating'),
                               ),
                             ),
-                            segments: [
-                              for (final t in MealType.values)
-                                ButtonSegment(
-                                  value: t,
-                                  label: Text(
-                                    t.name[0].toUpperCase() +
-                                        t.name.substring(1),
-                                    key: Key('meal-type-${t.name}'),
-                                    maxLines: 1,
-                                  ),
-                                ),
+                          Text(
+                            '${fmtKcal(_meal.kcal)} kcal',
+                            key: const Key('total-kcal'),
+                            style: theme.textTheme.displaySmall,
+                          ),
+                          const SizedBox(height: Space.md),
+                          Row(
+                            children: [
+                              _macroTile(
+                                'Protein',
+                                'protein',
+                                _meal.proteinG,
+                                MacroColors.protein,
+                              ),
+                              const SizedBox(width: Space.sm),
+                              _macroTile(
+                                'Carbs',
+                                'carbs',
+                                _meal.carbsG,
+                                MacroColors.carbs,
+                              ),
+                              const SizedBox(width: Space.sm),
+                              _macroTile(
+                                'Fat',
+                                'fat',
+                                _meal.fatG,
+                                MacroColors.fat,
+                              ),
                             ],
-                            selected: {_meal.type},
-                            onSelectionChanged: (s) => setState(
-                              () => _meal = _meal.copyWith(type: s.first),
+                          ),
+                          const SizedBox(height: Space.sm),
+                          Wrap(
+                            spacing: Space.lg,
+                            children: [
+                              _secondary('fiber', 'Fiber', _meal.fiberG),
+                              _secondary('sugar', 'Sugar', _meal.sugarG),
+                            ],
+                          ),
+                          const SizedBox(height: Space.lg),
+                          _confidence(),
+                          if (_meal.assumptions.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(
+                                top: Space.xs,
+                                left: 28,
+                              ),
+                              child: Text(
+                                _meal.assumptions,
+                                key: const Key('assumptions'),
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          const SizedBox(height: Space.lg),
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<MealType>(
+                              key: const Key('meal-type'),
+                              showSelectedIcon: false,
+                              style: const ButtonStyle(
+                                padding: WidgetStatePropertyAll(
+                                  EdgeInsets.symmetric(horizontal: Space.xs),
+                                ),
+                              ),
+                              segments: [
+                                for (final t in MealType.values)
+                                  ButtonSegment(
+                                    value: t,
+                                    label: Text(
+                                      t.name[0].toUpperCase() +
+                                          t.name.substring(1),
+                                      key: Key('meal-type-${t.name}'),
+                                      maxLines: 1,
+                                    ),
+                                  ),
+                              ],
+                              selected: {_meal.type},
+                              onSelectionChanged: (s) => setState(
+                                () => _meal = _meal.copyWith(type: s.first),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: Space.sm),
-                        FilledButton.tonalIcon(
-                          key: const Key('meal-time'),
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(64, 48),
-                          ),
-                          icon: const Icon(Icons.schedule, size: 18),
-                          label: Text(
-                            MaterialLocalizations.of(context).formatTimeOfDay(
-                              TimeOfDay.fromDateTime(_meal.time),
+                          const SizedBox(height: Space.sm),
+                          FilledButton.tonalIcon(
+                            key: const Key('meal-time'),
+                            style: FilledButton.styleFrom(
+                              minimumSize: const Size(64, 48),
                             ),
+                            icon: const Icon(Icons.schedule, size: 18),
+                            label: Text(
+                              MaterialLocalizations.of(context).formatTimeOfDay(
+                                TimeOfDay.fromDateTime(_meal.time),
+                              ),
+                            ),
+                            onPressed: _pickTime,
                           ),
-                          onPressed: _pickTime,
-                        ),
-                        const SizedBox(height: Space.lg),
-                        for (var i = 0; i < _meal.items.length; i++)
-                          _itemCard(i),
-                        TextButton.icon(
-                          key: const Key('add-from-foods'),
-                          icon: const Icon(Icons.add),
-                          onPressed: _busy ? null : _addFromFoods,
-                          label: const Text('Add from my foods'),
-                        ),
-                        if (!widget.editing)
+                          const SizedBox(height: Space.lg),
+                          for (var i = 0; i < _meal.items.length; i++)
+                            _itemCard(i),
                           TextButton.icon(
-                            key: const Key('reanalyze-button'),
-                            icon: const Icon(Icons.refresh),
-                            onPressed: _busy ? null : _reanalyze,
-                            label: const Text('Re-analyze with a note'),
+                            key: const Key('add-from-foods'),
+                            icon: const Icon(Icons.add),
+                            onPressed: _busy ? null : _addFromFoods,
+                            label: const Text('Add from my foods'),
                           ),
-                      ],
+                          if (!widget.editing)
+                            TextButton.icon(
+                              key: const Key('reanalyze-button'),
+                              icon: const Icon(Icons.refresh),
+                              onPressed: _busy ? null : _reanalyze,
+                              label: const Text('Re-analyze with a note'),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        bottomNavigationBar: Material(
+          elevation: 3,
+          color: theme.colorScheme.surface,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                Space.lg,
+                Space.xs,
+                Space.lg,
+                Space.md,
+              ),
+              child: SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const Key('save-button'),
+                  onPressed: _busy || _meal.items.isEmpty ? null : _save,
+                  child: const Text('Save'),
                 ),
-              ],
-            ),
-          ),
-        ],
-      ),
-      bottomNavigationBar: Material(
-        elevation: 3,
-        color: theme.colorScheme.surface,
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-              Space.lg,
-              Space.xs,
-              Space.lg,
-              Space.md,
-            ),
-            child: SizedBox(
-              width: double.infinity,
-              child: FilledButton(
-                key: const Key('save-button'),
-                onPressed: _busy || _meal.items.isEmpty ? null : _save,
-                child: const Text('Save'),
               ),
             ),
           ),

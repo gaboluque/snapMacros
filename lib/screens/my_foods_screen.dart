@@ -16,7 +16,10 @@ import '../widgets/macro_widgets.dart';
 /// to Claude as user-verified. Body of the Home "My foods" tab: the Scaffold
 /// and app bar belong to Home.
 class MyFoodsScreen extends ConsumerStatefulWidget {
-  const MyFoodsScreen({super.key});
+  const MyFoodsScreen({super.key, this.refreshToken = 0});
+
+  /// Home bumps it when the list may have changed (tab shown, meal saved).
+  final int refreshToken;
 
   @override
   ConsumerState<MyFoodsScreen> createState() => _MyFoodsScreenState();
@@ -33,6 +36,12 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(MyFoodsScreen old) {
+    super.didUpdateWidget(old);
+    if (old.refreshToken != widget.refreshToken) _load();
   }
 
   @override
@@ -190,6 +199,8 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
           bottom: Space.lg,
           child: FloatingActionButton.extended(
             key: const Key('food-add'),
+            // Home's FAB shares the route while this tab is kept alive.
+            heroTag: null,
             icon: const Icon(Icons.add),
             label: const Text('Add food'),
             onPressed: () => _edit(null),
