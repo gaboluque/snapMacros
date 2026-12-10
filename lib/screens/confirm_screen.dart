@@ -132,16 +132,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     if (!mounted) return;
     final picked = await showFoodPicker(context, foods);
     if (picked == null || !mounted) return;
-    final item = MealItem(
-      food: picked.name,
-      quantity: 1,
-      unitLabel: picked.unitLabel,
-      grams: picked.gramsPerPortion,
-      kcal: picked.kcal,
-      proteinG: picked.proteinG,
-      carbsG: picked.carbsG,
-      fatG: picked.fatG,
-    );
+    final item = mealItemFromFood(picked);
     setState(() {
       _meal = _meal.copyWith(items: [..._meal.items, item]);
       _original.add(item.quantity);

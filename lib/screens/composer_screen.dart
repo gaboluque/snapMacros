@@ -3,9 +3,13 @@ import 'dart:typed_data';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:uuid/uuid.dart';
+
+import '../models/meal.dart';
 import '../providers.dart';
 import '../services/photo_source.dart';
 import '../theme.dart';
+import '../widgets/food_picker_sheet.dart';
 import '../widgets/note_input.dart';
 import 'analyze_screen.dart';
 
@@ -57,6 +61,29 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
     );
     if (result == null || !mounted) return;
     Navigator.of(context).pop(result);
+  }
+
+  /// Starts a meal from one remembered food: no Claude call and no API key.
+  /// Any note or photo in the Composer is ignored; the draft is just the food.
+  Future<void> _fromFoods() async {
+    final foods = await ref.read(foodStoreProvider).list();
+    if (!mounted) return;
+    final picked = await showFoodPicker(context, foods);
+    if (picked == null || !mounted) return;
+    final now = DateTime.now();
+    Navigator.of(context).pop(
+      AnalysisResult(
+        draft: Meal(
+          id: const Uuid().v4(),
+          name: picked.name,
+          confidence: Confidence.high,
+          assumptions: '',
+          type: defaultMealTypeFor(now),
+          time: now,
+          items: [mealItemFromFood(picked)],
+        ),
+      ),
+    );
   }
 
   Widget _thumb() {
@@ -152,6 +179,23 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
                     () => _pick((s) => s.fromGallery()),
                   ),
                 ],
+              ),
+              const SizedBox(height: Space.md),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.tonalIcon(
+                  key: const Key('composer-add-from-foods'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, 56),
+                    maximumSize: const Size(double.infinity, 56),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(Radii.field),
+                    ),
+                  ),
+                  icon: const Icon(Icons.restaurant_menu),
+                  label: const Text('Add from my foods'),
+                  onPressed: _fromFoods,
+                ),
               ),
               if (_photo != null) ...[
                 const SizedBox(height: Space.lg),

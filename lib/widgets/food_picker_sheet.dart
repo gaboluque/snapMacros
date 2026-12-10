@@ -1,8 +1,21 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../format.dart';
+import '../models/meal.dart';
 import '../services/food_store.dart';
 import '../theme.dart';
+
+/// One portion of a remembered food, ready to put in a meal.
+MealItem mealItemFromFood(FoodEntry f) => MealItem(
+  food: f.name,
+  quantity: 1,
+  unitLabel: f.unitLabel,
+  grams: f.gramsPerPortion,
+  kcal: f.kcal,
+  proteinG: f.proteinG,
+  carbsG: f.carbsG,
+  fatG: f.fatG,
+);
 
 /// Bottom sheet over [foods] (remembered foods): search by name, tap to pick.
 /// Resolves to the chosen food, or null when dismissed.
