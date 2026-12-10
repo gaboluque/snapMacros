@@ -617,4 +617,92 @@ void main() {
       );
     });
   });
+
+  group('estimateFood (B5)', () {
+    Map<String, Object?> foodInput({
+      Object? isFood = true,
+      Object? kcal = 250,
+      Object? unit = 'slice',
+    }) => {
+      'is_food': isFood,
+      'name': 'Pizza margherita',
+      'serving_grams': 120,
+      'unit_label': ?unit,
+      'kcal': kcal,
+      'protein_g': 11,
+      'carbs_g': 30.5,
+      'fat_g': 9,
+    };
+
+    http.Response ok(Map<String, Object?> input, {String? tool}) =>
+        http.Response(
+          jsonEncode({
+            'content': [
+              {
+                'type': 'tool_use',
+                'id': 'tu_1',
+                'name': tool ?? 'estimate_food',
+                'input': input,
+              },
+            ],
+            'usage': {'input_tokens': 900, 'output_tokens': 60},
+          }),
+          200,
+        );
+
+    Future<FoodEstimate> run(http.Response r) =>
+        build(MockClient((_) async => r)).estimateFood(photo);
+
+    test('sends the photo and forces a single-food tool', () async {
+      late http.Request seen;
+      await build(
+        MockClient((r) async {
+          seen = r;
+          return ok(foodInput());
+        }),
+      ).estimateFood(photo);
+      final body = jsonDecode(seen.body) as Map<String, dynamic>;
+      expect(body['tool_choice'], {'type': 'tool', 'name': 'estimate_food'});
+      expect((body['tools'] as List).single['name'], 'estimate_food');
+      final content =
+          (body['messages'] as List).single['content'] as List<dynamic>;
+      final image = content.firstWhere((b) => b['type'] == 'image');
+      expect(image['source']['data'], base64Encode(photo));
+      expect(promptOf(seen), contains('ONE portion'));
+    });
+
+    test('parses one portion', () async {
+      final f = await run(ok(foodInput()));
+      expect(f.name, 'Pizza margherita');
+      expect(f.servingGrams, 120);
+      expect(f.unitLabel, 'slice');
+      expect(f.kcal, 250);
+      expect(f.proteinG, 11);
+      expect(f.carbsG, 30.5);
+      expect(f.fatG, 9);
+    });
+
+    test('a missing unit label falls back to portion', () async {
+      expect((await run(ok(foodInput(unit: null)))).unitLabel, 'portion');
+    });
+
+    for (final c in {
+      'not a food': ok(foodInput(isFood: false)),
+      'zero kcal': ok(foodInput(kcal: 0)),
+      'negative kcal': ok(foodInput(kcal: -5)),
+      'text kcal': ok(foodInput(kcal: 'lots')),
+      'wrong tool': ok(foodInput(), tool: 'read_label'),
+    }.entries) {
+      test('${c.key} is an unreadable photo', () async {
+        await expectLater(
+          run(c.value),
+          throwsA(
+            isA<EstimatorException>()
+                .having((e) => e.kind, 'kind', EstimatorError.badResponse)
+                .having((e) => e.message, 'message', contains('food')),
+          ),
+        );
+      });
+    }
+  });
 }

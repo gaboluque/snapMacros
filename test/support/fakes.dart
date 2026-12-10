@@ -155,6 +155,20 @@ class FakeEstimator implements MacroEstimator {
   /// When set, extractLabel waits for it: lets a test see the loading state.
   Completer<void>? labelGate;
 
+  FoodEstimate? foodResult;
+  Uint8List? lastFoodPhoto;
+  int foodCalls = 0;
+  Completer<void>? foodGate;
+
+  @override
+  Future<FoodEstimate> estimateFood(Uint8List jpegBytes) async {
+    foodCalls++;
+    lastFoodPhoto = jpegBytes;
+    await foodGate?.future;
+    if (error != null) throw error!;
+    return foodResult!;
+  }
+
   @override
   Future<LabelFood> extractLabel(Uint8List jpegBytes) async {
     labelCalls++;

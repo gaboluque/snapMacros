@@ -10,7 +10,9 @@ import '../services/food_store.dart';
 import '../services/macro_estimator.dart';
 import '../services/photo_source.dart';
 import '../theme.dart';
+import '../widgets/claude_gate.dart';
 import '../widgets/macro_widgets.dart';
+import 'settings_screen.dart';
 
 /// Remembered foods; edits here mark an entry corrected so it is always sent
 /// to Claude as user-verified. Body of the Home "My foods" tab: the Scaffold
@@ -251,28 +253,49 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
 
   bool _scanning = false;
   String? _scanError;
+  String _loadingText = 'Reading the label...';
+  String _unitLabel = 'portion';
+  bool _estimated = false;
 
-  Future<void> _scan(Future<Uint8List?> Function(PhotoSource) pick) async {
+  /// Picks a photo, makes sure Claude may be called, prepares the image and
+  /// hands it to [read]. The result only prefills the form.
+  Future<void> _fromPhoto<T>(
+    Future<Uint8List?> Function(PhotoSource) pick,
+    Future<T> Function(Uint8List jpeg) read,
+    void Function(T) fill, {
+    required String loading,
+  }) async {
     final bytes = await pick(ref.read(photoSourceProvider));
     if (bytes == null || !mounted) return;
+    if (!await ensureClaudeReady(
+      context,
+      ref,
+      openSettings: () => Navigator.of(
+        context,
+      ).push<void>(MaterialPageRoute(builder: (_) => const SettingsScreen())),
+    )) {
+      return;
+    }
+    if (!mounted) return;
     setState(() {
       _scanning = true;
       _scanError = null;
+      _loadingText = loading;
     });
     String? error;
-    LabelFood? label;
+    T? result;
     try {
       final Uint8List jpeg;
       try {
         jpeg = await ref.read(imagePrepProvider).forUpload(bytes);
       } on Exception catch (e) {
-        developer.log('Label photo preparation failed: ${e.runtimeType}');
+        developer.log('Food photo preparation failed: ${e.runtimeType}');
         throw const EstimatorException(
           EstimatorError.badResponse,
           "Couldn't read that photo, try another",
         );
       }
-      label = await ref.read(macroEstimatorProvider).extractLabel(jpeg);
+      result = await read(jpeg);
     } on EstimatorException catch (e) {
       error = e.message;
     }
@@ -280,62 +303,137 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
     setState(() {
       _scanning = false;
       _scanError = error;
-      if (label != null) {
-        // Prefill only: the user reviews and taps Save.
-        _name.text = label.name;
-        _grams.text = fmt(label.servingGrams);
-        _kcal.text = fmt(label.kcal);
-        _protein.text = fmt(label.proteinG);
-        _carbs.text = fmt(label.carbsG);
-        _fat.text = fmt(label.fatG);
-      }
+      if (result != null) fill(result);
     });
   }
+
+  void _fillFields(
+    String name,
+    double grams,
+    double kcal,
+    double protein,
+    double carbs,
+    double fat,
+  ) {
+    _name.text = name;
+    _grams.text = fmt(grams);
+    _kcal.text = fmt(kcal);
+    _protein.text = fmt(protein);
+    _carbs.text = fmt(carbs);
+    _fat.text = fmt(fat);
+  }
+
+  Future<void> _scan(Future<Uint8List?> Function(PhotoSource) pick) =>
+      _fromPhoto<LabelFood>(
+        pick,
+        ref.read(macroEstimatorProvider).extractLabel,
+        (l) {
+          _fillFields(
+            l.name,
+            l.servingGrams,
+            l.kcal,
+            l.proteinG,
+            l.carbsG,
+            l.fatG,
+          );
+          _unitLabel = 'portion';
+          _estimated = false;
+        },
+        loading: 'Reading the label...',
+      );
+
+  Future<void> _estimate(Future<Uint8List?> Function(PhotoSource) pick) =>
+      _fromPhoto<FoodEstimate>(
+        pick,
+        ref.read(macroEstimatorProvider).estimateFood,
+        (f) {
+          _fillFields(
+            f.name,
+            f.servingGrams,
+            f.kcal,
+            f.proteinG,
+            f.carbsG,
+            f.fatG,
+          );
+          _unitLabel = f.unitLabel;
+          _estimated = true;
+        },
+        loading: 'Looking at the food...',
+      );
+
+  Widget _photoButtons(
+    String keyPrefix,
+    String heading,
+    String cameraText,
+    String galleryText,
+    Future<void> Function(Future<Uint8List?> Function(PhotoSource)) run,
+  ) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(heading, style: Theme.of(context).textTheme.labelMedium),
+      const SizedBox(height: Space.xs),
+      Row(
+        children: [
+          Expanded(
+            child: FilledButton.tonalIcon(
+              key: Key('$keyPrefix-camera'),
+              icon: const Icon(Icons.photo_camera_outlined),
+              label: Text(cameraText),
+              onPressed: _scanning ? null : () => run((p) => p.fromCamera()),
+            ),
+          ),
+          const SizedBox(width: Space.sm),
+          Expanded(
+            child: FilledButton.tonalIcon(
+              key: Key('$keyPrefix-gallery'),
+              icon: const Icon(Icons.photo_library_outlined),
+              label: Text(galleryText),
+              onPressed: _scanning ? null : () => run((p) => p.fromGallery()),
+            ),
+          ),
+        ],
+      ),
+    ],
+  );
 
   Widget _scanBar() => Padding(
     padding: const EdgeInsets.only(bottom: 16),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: FilledButton.tonalIcon(
-                key: const Key('food-scan-camera'),
-                icon: const Icon(Icons.photo_camera_outlined),
-                label: const Text('Scan label'),
-                onPressed: _scanning
-                    ? null
-                    : () => _scan((p) => p.fromCamera()),
-              ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: FilledButton.tonalIcon(
-                key: const Key('food-scan-gallery'),
-                icon: const Icon(Icons.photo_library_outlined),
-                label: const Text('From photo'),
-                onPressed: _scanning
-                    ? null
-                    : () => _scan((p) => p.fromGallery()),
-              ),
-            ),
-          ],
+        _photoButtons(
+          'food-scan',
+          'From a nutrition label',
+          'Scan label',
+          'From photo',
+          _scan,
+        ),
+        const SizedBox(height: Space.md),
+        _photoButtons(
+          'food-estimate',
+          'Or estimate from the food itself',
+          'Photo of food',
+          'Choose photo',
+          _estimate,
         ),
         if (_scanning)
-          const Padding(
-            padding: EdgeInsets.only(top: 12),
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
             child: Row(
-              key: Key('food-scan-loading'),
+              key: Key(
+                _loadingText.startsWith('Reading')
+                    ? 'food-scan-loading'
+                    : 'food-estimate-loading',
+              ),
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                SizedBox(width: 8),
-                Text('Reading the label...'),
+                const SizedBox(width: 8),
+                Flexible(child: Text(_loadingText)),
               ],
             ),
           ),
@@ -344,7 +442,11 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
             padding: const EdgeInsets.only(top: 12),
             child: Text(
               _scanError!,
-              key: const Key('food-scan-error'),
+              key: Key(
+                _loadingText.startsWith('Reading')
+                    ? 'food-scan-error'
+                    : 'food-estimate-error',
+              ),
               style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
           ),
@@ -428,7 +530,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
       f?.name ?? name,
       FoodEntry(
         name: name,
-        unitLabel: f?.unitLabel ?? 'portion',
+        unitLabel: f?.unitLabel ?? _unitLabel,
         gramsPerPortion: grams,
         kcal: kcal,
         proteinG: protein,
@@ -509,6 +611,28 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.food == null) _scanBar(),
+          if (_estimated)
+            Padding(
+              key: const Key('food-estimated-note'),
+              padding: const EdgeInsets.only(bottom: Space.md),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.auto_awesome,
+                    size: 18,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: Space.sm),
+                  const Expanded(
+                    child: Text(
+                      'Estimated from the photo, not from a label. '
+                      'Check the values before saving.',
+                    ),
+                  ),
+                ],
+              ),
+            ),
           TextField(
             key: const Key('food-name'),
             controller: _name,
@@ -517,7 +641,7 @@ class _FoodEditorState extends ConsumerState<_FoodEditor> {
           ),
           const SizedBox(height: Space.xl),
           Text(
-            'Values per portion (1 ${widget.food?.unitLabel ?? 'portion'})',
+            'Values per portion (1 ${widget.food?.unitLabel ?? _unitLabel})',
             style: Theme.of(context).textTheme.labelMedium,
           ),
           const SizedBox(height: Space.sm),

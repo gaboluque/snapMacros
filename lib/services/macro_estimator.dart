@@ -57,6 +57,26 @@ class LabelFood {
   final double fatG;
 }
 
+/// One portion of a food, estimated from a photo of the food itself.
+class FoodEstimate {
+  const FoodEstimate({
+    required this.name,
+    required this.servingGrams,
+    required this.unitLabel,
+    required this.kcal,
+    required this.proteinG,
+    required this.carbsG,
+    required this.fatG,
+  });
+  final String name;
+  final double servingGrams;
+  final String unitLabel;
+  final double kcal;
+  final double proteinG;
+  final double carbsG;
+  final double fatG;
+}
+
 Future<void> _defaultDelay(Duration d) => Future<void>.delayed(d);
 void _ignoreUsage(TokenUsage usage) {}
 
@@ -306,6 +326,121 @@ class MacroEstimator {
     } on TypeError {
       throw _unreadableLabel;
     }
+  }
+
+  static const _foodTool = <String, Object>{
+    'name': 'estimate_food',
+    'description': 'Nutrition of ONE portion of the single food in the photo',
+    'input_schema': {
+      'type': 'object',
+      'properties': {
+        'is_food': {
+          'type': 'boolean',
+          'description': 'False when the photo shows no food',
+        },
+        'name': {'type': 'string', 'description': 'Short name of the food'},
+        'serving_grams': {
+          'type': 'number',
+          'description': 'Grams in the portion shown',
+        },
+        'unit_label': {
+          'type': 'string',
+          'description':
+              'One word for a portion of it: slice, bowl, piece, cup, ...',
+        },
+        'kcal': {'type': 'number'},
+        'protein_g': {'type': 'number'},
+        'carbs_g': {'type': 'number'},
+        'fat_g': {'type': 'number'},
+      },
+      'required': [
+        'is_food',
+        'name',
+        'serving_grams',
+        'kcal',
+        'protein_g',
+        'carbs_g',
+        'fat_g',
+      ],
+    },
+  };
+
+  static const _foodPrompt =
+      'The photo shows a single food or dish (not a label). Estimate it: a '
+      'short name, the grams in the portion shown, a one-word unit for a '
+      'portion (slice, bowl, piece, cup...), and kcal, protein, carbs and '
+      'fat for ONE portion. Set is_food to false if there is no food.';
+
+  /// Estimates one portion of the food in the photo (already prepared for
+  /// upload). It is a guess: the caller shows it as such and the user edits
+  /// the values before anything is saved.
+  Future<FoodEstimate> estimateFood(Uint8List jpegBytes) async {
+    final response = await _send({
+      'model': await model(),
+      'max_tokens': 512,
+      'tools': [_foodTool],
+      'tool_choice': {'type': 'tool', 'name': 'estimate_food'},
+      'messages': [
+        {
+          'role': 'user',
+          'content': [
+            {
+              'type': 'image',
+              'source': {
+                'type': 'base64',
+                'media_type': 'image/jpeg',
+                'data': base64Encode(jpegBytes),
+              },
+            },
+            {'type': 'text', 'text': _foodPrompt},
+          ],
+        },
+      ],
+    });
+    try {
+      return _parseFood(response);
+    } on TypeError {
+      throw _unreadableFood;
+    }
+  }
+
+  static const _unreadableFood = EstimatorException(
+    EstimatorError.badResponse,
+    "Couldn't recognise a food in that photo, try another",
+  );
+
+  FoodEstimate _parseFood(Map<String, Object?> response) {
+    final content = response['content'] as List<Object?>? ?? const [];
+    final block = content
+        .whereType<Map<String, Object?>>()
+        .where((b) => b['type'] == 'tool_use' && b['name'] == 'estimate_food')
+        .firstOrNull;
+    if (block == null) throw _unreadableFood;
+    final input = block['input']! as Map<String, Object?>;
+    if (input['is_food'] == false) throw _unreadableFood;
+    final name = (input['name']! as String).trim();
+    if (name.isEmpty) throw _unreadableFood;
+    double number(String k) {
+      final v = input[k];
+      if (v is! num || v < 0 || v.isNaN) throw _unreadableFood;
+      return v.toDouble();
+    }
+
+    final kcal = number('kcal');
+    final grams = number('serving_grams');
+    if (kcal == 0 || grams == 0) throw _unreadableFood; // editor rejects 0
+    final unit = input['unit_label'];
+    return FoodEstimate(
+      name: name,
+      servingGrams: grams,
+      unitLabel: unit is String && unit.trim().isNotEmpty
+          ? unit.trim().toLowerCase()
+          : 'portion',
+      kcal: kcal,
+      proteinG: number('protein_g'),
+      carbsG: number('carbs_g'),
+      fatG: number('fat_g'),
+    );
   }
 
   static const _unreadableLabel = EstimatorException(
