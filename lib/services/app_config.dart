@@ -50,6 +50,7 @@ class AppConfig {
   static const _goalKey = 'daily_goal_kcal';
   static const _privacyKey = 'privacy_accepted';
   static const _firstRunKey = 'first_run_dismissed';
+  static const _hcBannerKey = 'hc_banner_dismissed_for';
   static const _proteinKey = 'daily_goal_protein_g';
   static const _carbsKey = 'daily_goal_carbs_g';
   static const _fatKey = 'daily_goal_fat_g';
@@ -107,4 +108,11 @@ class AppConfig {
   /// The Home first-run card was closed by hand.
   bool firstRunDismissed() => prefs.getBool(_firstRunKey) ?? false;
   Future<void> setFirstRunDismissed() => prefs.setBool(_firstRunKey, true);
+
+  /// The Health Connect problem (a HealthStatus name) the user closed the
+  /// banner for. Stored, not widget state: Home is rebuilt on every launch.
+  String? hcBannerDismissedFor() => prefs.getString(_hcBannerKey);
+  Future<void> setHcBannerDismissedFor(String? status) => status == null
+      ? prefs.remove(_hcBannerKey)
+      : prefs.setString(_hcBannerKey, status);
 }

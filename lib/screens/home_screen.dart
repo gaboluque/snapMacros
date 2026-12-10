@@ -39,6 +39,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   MacroGoals _goals = const MacroGoals();
   bool _hasKey = true;
   bool _firstRunDismissed = true;
+  String? _hcDismissedFor;
   int _loads = 0; // bumped on every reload; Ideas refreshes its strip on it
   int _tab = 0; // 0 Today, 1 My foods, 2 Ideas
 
@@ -66,6 +67,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final config = ref.read(appConfigProvider);
     final goals = await config.macroGoals();
     final hasKey = await config.apiKey() != null;
+    // A recovery resets the choice, so a later problem is shown again.
+    if (status == HealthStatus.ready && config.hcBannerDismissedFor() != null) {
+      await config.setHcBannerDismissedFor(null);
+    }
     if (!mounted) return;
     setState(() {
       _meals = [
@@ -75,6 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       _loads++;
       _hasKey = hasKey;
       _firstRunDismissed = config.firstRunDismissed();
+      _hcDismissedFor = config.hcBannerDismissedFor();
       _goals = goals;
       _goal = goals.kcal;
       _status = status;
@@ -206,6 +212,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     });
   }
 
+  /// Only for a current, not yet dismissed problem.
+  bool get _showBanner =>
+      _status != HealthStatus.ready && _hcDismissedFor != _status.name;
+
   Widget _banner() {
     final scheme = Theme.of(context).colorScheme;
     return Card(
@@ -233,6 +243,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: _fixHealth,
               child: const Text('Fix'),
+            ),
+            IconButton(
+              key: const Key('hc-banner-dismiss'),
+              tooltip: 'Dismiss',
+              color: scheme.onSecondaryContainer,
+              icon: const Icon(Icons.close),
+              onPressed: () async {
+                await ref
+                    .read(appConfigProvider)
+                    .setHcBannerDismissedFor(_status.name);
+                await _load();
+              },
             ),
           ],
         ),
@@ -702,7 +724,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 key: const Key('first-run-dismiss'),
                 style: TextButton.styleFrom(minimumSize: const Size(64, 48)),
                 onPressed: () async {
-                  await ref.read(appConfigProvider).setFirstRunDismissed();
+                  final config = ref.read(appConfigProvider);
+                  await config.setFirstRunDismissed();
+                  // Closing the card is also "I know": no banner right after.
+                  if (_status != HealthStatus.ready) {
+                    await config.setHcBannerDismissedFor(_status.name);
+                  }
                   await _load();
                 },
                 child: const Text('Dismiss'),
@@ -746,7 +773,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       if (_showFirstRun) ...[
         _firstRun(),
         const SizedBox(height: 12),
-      ] else if (_status != HealthStatus.ready) ...[
+      ] else if (_showBanner) ...[
         _banner(),
         const SizedBox(height: 12),
       ],
