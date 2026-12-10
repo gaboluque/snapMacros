@@ -445,26 +445,35 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
 
   Widget _macroChip(String key, String letter, double g, Color color) {
     final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(
-        horizontal: Space.md,
-        vertical: Space.xs,
-      ),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.16),
-        borderRadius: BorderRadius.circular(Radii.field),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          MacroDot(color),
-          const SizedBox(width: 6),
-          Text(
-            '$letter ${fmtGrams(g)} g',
-            key: Key(key),
-            style: theme.textTheme.labelLarge,
-          ),
-        ],
+    final word = switch (letter) {
+      'P' => 'Protein',
+      'C' => 'Carbs',
+      _ => 'Fat',
+    };
+    return Semantics(
+      label: '$word ${fmtGrams(g)} g',
+      excludeSemantics: true,
+      child: Container(
+        padding: const EdgeInsets.symmetric(
+          horizontal: Space.md,
+          vertical: Space.xs,
+        ),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(Radii.field),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MacroDot(color),
+            const SizedBox(width: 6),
+            Text(
+              '$letter ${fmtGrams(g)} g',
+              key: Key(key),
+              style: theme.textTheme.labelLarge,
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -989,7 +998,7 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       ),
     };
     final color = low
-        ? MacroColors.warning
+        ? MacroColors.warningOf(context)
         : theme.colorScheme.onSurfaceVariant;
     return Row(
       key: Key(low ? 'confidence-badge-low' : 'confidence-badge'),

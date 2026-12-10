@@ -53,7 +53,7 @@ void main() {
       await h.config.setMacroGoals(const MacroGoals(kcal: 300, proteinG: 100));
       h.repo.meals.add(meal(id: 'a')); // 365 kcal, 35 g protein
       await openIdeas(t);
-      expect(textOf(t, 'left-kcal'), '+65 over');
+      expect(textOf(t, 'left-kcal'), '+65 kcal over');
       expect(textOf(t, 'left-protein'), '65 g left');
       expect(find.byKey(const Key('left-carbs')), findsNothing);
       expect(find.byKey(const Key('left-fat')), findsNothing);

@@ -206,8 +206,9 @@ class _ComposerScreenState extends ConsumerState<ComposerScreen> {
               photo,
               fit: BoxFit.cover,
               gaplessPlayback: true,
-              errorBuilder: (_, _, _) =>
-                  const ColoredBox(color: Colors.black12),
+              errorBuilder: (ctx, _, _) => ColoredBox(
+                color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+              ),
             ),
           ),
           Positioned(

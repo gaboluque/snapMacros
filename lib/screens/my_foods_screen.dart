@@ -62,15 +62,19 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
     await _load();
   }
 
-  Widget _dot(Color c, String text) => Padding(
+  Widget _dot(Color c, String text, String spoken) => Padding(
     padding: const EdgeInsets.only(right: Space.md),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        MacroDot(c),
-        const SizedBox(width: Space.xs),
-        Text(text, style: Theme.of(context).textTheme.bodySmall),
-      ],
+    child: Semantics(
+      label: spoken,
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MacroDot(c),
+          const SizedBox(width: Space.xs),
+          Text(text, style: Theme.of(context).textTheme.bodySmall),
+        ],
+      ),
     ),
   );
 
@@ -119,9 +123,21 @@ class _MyFoodsScreenState extends ConsumerState<MyFoodsScreen> {
               const SizedBox(height: Space.sm),
               Wrap(
                 children: [
-                  _dot(MacroColors.protein, '${fmtGrams(f.proteinG)}P'),
-                  _dot(MacroColors.carbs, '${fmtGrams(f.carbsG)}C'),
-                  _dot(MacroColors.fat, '${fmtGrams(f.fatG)}F'),
+                  _dot(
+                    MacroColors.protein,
+                    '${fmtGrams(f.proteinG)}P',
+                    'Protein ${fmtGrams(f.proteinG)} g',
+                  ),
+                  _dot(
+                    MacroColors.carbs,
+                    '${fmtGrams(f.carbsG)}C',
+                    'Carbs ${fmtGrams(f.carbsG)} g',
+                  ),
+                  _dot(
+                    MacroColors.fat,
+                    '${fmtGrams(f.fatG)}F',
+                    'Fat ${fmtGrams(f.fatG)} g',
+                  ),
                 ],
               ),
             ],

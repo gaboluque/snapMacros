@@ -223,7 +223,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         if (_status != null && !ready)
           FilledButton.tonal(
             key: const Key('hc-fix-button'),
-            style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
+            style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
             onPressed: _fix,
             child: const Text('Fix'),
           ),

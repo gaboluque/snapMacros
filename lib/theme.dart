@@ -8,8 +8,14 @@ class MacroColors {
   static const carbs = Color(0xFFD9A85B);
   static const fat = Color(0xFFD98A8A);
 
-  /// Sync problems are a warning, not an error: one tap fixes them.
-  static const warning = Color(0xFFB26A00);
+  /// Sync problems are a warning, not an error: one tap fixes them. Text in
+  /// this colour needs 4.5:1, which no single mid-tone gives on both the light
+  /// and the dark surfaces, hence one value per brightness.
+  static Color warningFor(Brightness b) =>
+      b == Brightness.dark ? const Color(0xFFE0A040) : const Color(0xFF8A5200);
+
+  static Color warningOf(BuildContext context) =>
+      warningFor(Theme.of(context).brightness);
 }
 
 /// Spacing scale and shape tokens shared by every screen.
@@ -150,12 +156,14 @@ ThemeData buildTheme(Brightness brightness) {
     splashFactory: InkSparkle.splashFactory,
   );
   final accentSoft = scheme.primary.withValues(alpha: 0.16);
-  InputBorder fieldBorder([Color? underline]) => UnderlineInputBorder(
-    borderRadius: BorderRadius.circular(Radii.field),
-    borderSide: underline == null
-        ? BorderSide.none
-        : BorderSide(color: underline, width: 2),
-  );
+  final fieldEdge = brightness == Brightness.dark
+      ? const Color(0xFF6E6E68)
+      : const Color(0xFF8A897F);
+  OutlineInputBorder fieldBorder(Color color, {double width = 1}) =>
+      OutlineInputBorder(
+        borderRadius: BorderRadius.circular(Radii.field),
+        borderSide: BorderSide(color: color, width: width),
+      );
   return base.copyWith(
     scaffoldBackgroundColor: scheme.surface,
     textTheme: _textTheme(base.textTheme, scheme),
@@ -230,11 +238,12 @@ ThemeData buildTheme(Brightness brightness) {
       filled: true,
       fillColor: scheme.surfaceContainerHigh,
       floatingLabelBehavior: FloatingLabelBehavior.auto,
-      border: fieldBorder(),
-      enabledBorder: fieldBorder(),
-      focusedBorder: fieldBorder(scheme.primary),
+      // A resting edge that is actually visible (3:1 against the page).
+      border: fieldBorder(fieldEdge),
+      enabledBorder: fieldBorder(fieldEdge),
+      focusedBorder: fieldBorder(scheme.primary, width: 2),
       errorBorder: fieldBorder(scheme.error),
-      focusedErrorBorder: fieldBorder(scheme.error),
+      focusedErrorBorder: fieldBorder(scheme.error, width: 2),
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
     ),
     bottomSheetTheme: BottomSheetThemeData(

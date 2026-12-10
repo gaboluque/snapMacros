@@ -230,7 +230,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             FilledButton.tonal(
               key: const Key('hc-fix-button'),
-              style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
+              style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
               onPressed: _fixHealth,
               child: const Text('Fix'),
             ),
@@ -250,14 +250,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     int? goal,
   }) {
     final theme = Theme.of(context);
-    // With a goal the bar is progress towards it: accent until reached, then
-    // a calm neutral (never red). Without one it stays the kcal share.
+    // The bar keeps the macro's colour (a colour always means one nutrient);
+    // with a goal it is progress towards it, and reaching it shows a check
+    // rather than a different colour.
     final reached = goal != null && grams >= goal;
-    final barColor = goal == null
-        ? color
-        : reached
-        ? theme.colorScheme.onSurfaceVariant
-        : theme.colorScheme.primary;
+    final barColor = color;
     final value = goal == null ? share : (grams / goal).clamp(0.0, 1.0);
     return Column(
       children: [
@@ -273,13 +270,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 style: theme.textTheme.labelMedium,
               ),
             ),
-            Text(
-              goal == null
-                  ? '${fmtGrams(grams)} g'
-                  : '${fmtGrams(grams)} / $goal g',
-              key: Key(key),
-              textAlign: TextAlign.right,
-              style: theme.textTheme.labelLarge,
+            if (reached)
+              Padding(
+                padding: const EdgeInsets.only(right: Space.xs),
+                child: Icon(
+                  Icons.check_circle,
+                  key: Key(
+                    'goal-reached-${barKey.replaceFirst('macro-bar-', '')}',
+                  ),
+                  size: 16,
+                  color: color,
+                ),
+              ),
+            Flexible(
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  goal == null
+                      ? '${fmtGrams(grams)} g'
+                      : '${fmtGrams(grams)} / $goal g',
+                  key: Key(key),
+                  textAlign: TextAlign.right,
+                  style: theme.textTheme.labelLarge,
+                ),
+              ),
             ),
           ],
         ),
@@ -453,16 +467,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Widget _macroDot(Color c, double g, String letter) => Padding(
     padding: const EdgeInsets.only(right: Space.md),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        MacroDot(c),
-        const SizedBox(width: 4),
-        Text(
-          '${fmtGrams(g)}$letter',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
+    child: ExcludeSemantics(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MacroDot(c),
+          const SizedBox(width: 4),
+          Text(
+            '${fmtGrams(g)}$letter',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+        ],
+      ),
     ),
   );
 
@@ -496,63 +512,72 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             padding: const EdgeInsets.all(12),
             child: Column(
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _thumb(m),
-                    const SizedBox(width: Space.md),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  m.name,
-                                  key: Key('meal-title-${m.id}'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleMedium,
-                                ),
-                              ),
-                              const SizedBox(width: Space.sm),
-                              // Capped and scaled down instead of overflowing
-                              // at 320 dp or with large text.
-                              ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: MediaQuery.textScalerOf(
-                                    context,
-                                  ).scale(96),
-                                ),
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
+                Semantics(
+                  // One spoken line per meal; dots and letters are decoration.
+                  label:
+                      '${m.name}, ${fmtKcal(m.kcal)} kcal, ${_typeLabel(m.type)} $time. '
+                      'Protein ${fmtGrams(m.proteinG)} g, carbs ${fmtGrams(m.carbsG)} g, '
+                      'fat ${fmtGrams(m.fatG)} g',
+                  button: true,
+                  excludeSemantics: true,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _thumb(m),
+                      const SizedBox(width: Space.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
                                   child: Text(
-                                    '${fmtKcal(m.kcal)} kcal',
-                                    key: Key('meal-kcal-${m.id}'),
-                                    style: theme.textTheme.titleSmall,
+                                    m.name,
+                                    key: Key('meal-title-${m.id}'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleMedium,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            '${_typeLabel(m.type)} · $time',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                          const SizedBox(height: Space.sm),
-                          Wrap(
-                            children: [
-                              _macroDot(MacroColors.protein, m.proteinG, 'P'),
-                              _macroDot(MacroColors.carbs, m.carbsG, 'C'),
-                              _macroDot(MacroColors.fat, m.fatG, 'F'),
-                            ],
-                          ),
-                        ],
+                                const SizedBox(width: Space.sm),
+                                // Capped and scaled down instead of overflowing
+                                // at 320 dp or with large text.
+                                ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    maxWidth: MediaQuery.textScalerOf(
+                                      context,
+                                    ).scale(96),
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      '${fmtKcal(m.kcal)} kcal',
+                                      key: Key('meal-kcal-${m.id}'),
+                                      style: theme.textTheme.titleSmall,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              '${_typeLabel(m.type)} · $time',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            const SizedBox(height: Space.sm),
+                            Wrap(
+                              children: [
+                                _macroDot(MacroColors.protein, m.proteinG, 'P'),
+                                _macroDot(MacroColors.carbs, m.carbsG, 'C'),
+                                _macroDot(MacroColors.fat, m.fatG, 'F'),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
                 if (!m.synced)
                   Padding(
@@ -560,23 +585,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: Row(
                       key: Key('not-synced-${m.id}'),
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.sync_problem,
                           size: 18,
-                          color: MacroColors.warning,
+                          color: MacroColors.warningOf(context),
                         ),
                         const SizedBox(width: 6),
-                        const Expanded(
+                        Expanded(
                           child: Text(
                             'Not synced',
-                            style: TextStyle(color: MacroColors.warning),
+                            style: TextStyle(
+                              color: MacroColors.warningOf(context),
+                            ),
                           ),
                         ),
                         TextButton(
                           key: Key('retry-${m.id}'),
                           style: TextButton.styleFrom(
-                            foregroundColor: MacroColors.warning,
-                            visualDensity: VisualDensity.compact,
+                            foregroundColor: MacroColors.warningOf(context),
+                            minimumSize: const Size(64, 48),
                           ),
                           onPressed: () => _retry(m),
                           child: const Text('Retry'),
@@ -687,6 +714,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
+  /// P / C / F appear as bare letters on the meal rows: spell them out once.
+  Widget _legend() {
+    final style = Theme.of(context).textTheme.bodySmall;
+    Widget item(Color c, String text) => Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        MacroDot(c),
+        const SizedBox(width: Space.xs),
+        Text(text, style: style),
+      ],
+    );
+    return Padding(
+      key: const Key('macro-legend'),
+      padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+      child: Wrap(
+        spacing: Space.lg,
+        runSpacing: Space.xs,
+        children: [
+          item(MacroColors.protein, 'P protein'),
+          item(MacroColors.carbs, 'C carbs'),
+          item(MacroColors.fat, 'F fat'),
+        ],
+      ),
+    );
+  }
+
   Widget _today() => ListView(
     padding: const EdgeInsets.fromLTRB(Space.page, Space.sm, Space.page, 96),
     children: [
@@ -698,6 +751,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const SizedBox(height: 12),
       ],
       _totals(),
+      const SizedBox(height: Space.sm),
+      _legend(),
       const SizedBox(height: 12),
       if (_loaded && _meals.isEmpty) _empty(),
       for (final m in _meals) ...[

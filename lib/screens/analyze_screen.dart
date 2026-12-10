@@ -122,8 +122,9 @@ class _AnalyzeScreenState extends ConsumerState<AnalyzeScreen>
             const ColoredBox(color: Color(0x99000000)),
           ],
           SafeArea(
+            // Scrolls when the error card outgrows a small, large-text screen.
             child: Center(
-              child: Padding(
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.all(24),
                 child: error == null
                     ? Column(

@@ -121,7 +121,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
             fit: BoxFit.scaleDown,
             child: Text(
               over
-                  ? '+${fmtGrams(-diff)} over'
+                  ? '+${fmtGrams(-diff)} $unit over'
                   : '${fmtGrams(diff)} $unit left',
               key: Key(key),
               style: theme.textTheme.labelLarge,
@@ -150,7 +150,7 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
               const SizedBox(width: Space.sm),
               FilledButton.tonal(
                 key: const Key('ideas-settings'),
-                style: FilledButton.styleFrom(minimumSize: const Size(64, 40)),
+                style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
                 onPressed: _settings,
                 child: const Text('Settings'),
               ),
@@ -223,8 +223,9 @@ class _IdeasScreenState extends ConsumerState<IdeasScreen> {
               _photo!,
               fit: BoxFit.cover,
               gaplessPlayback: true,
-              errorBuilder: (_, _, _) =>
-                  const ColoredBox(color: Colors.black12),
+              errorBuilder: (ctx, _, _) => ColoredBox(
+                color: Theme.of(ctx).colorScheme.surfaceContainerHighest,
+              ),
             ),
           ),
           Positioned(
@@ -375,22 +376,38 @@ class _MacroChips extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = Theme.of(context).textTheme.bodySmall;
-    Widget chip(Color c, String text) => Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        MacroDot(c),
-        const SizedBox(width: 4),
-        Text(text, style: style),
-      ],
+    Widget chip(Color c, String text, String spoken) => Semantics(
+      label: spoken,
+      excludeSemantics: true,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          MacroDot(c),
+          const SizedBox(width: 4),
+          Text(text, style: style),
+        ],
+      ),
     );
     return Wrap(
       spacing: Space.md,
       runSpacing: Space.xs,
       children: [
         Text('${fmtKcal(s.kcal)} kcal', style: style),
-        chip(MacroColors.protein, '${fmtGrams(s.proteinG)}P'),
-        chip(MacroColors.carbs, '${fmtGrams(s.carbsG)}C'),
-        chip(MacroColors.fat, '${fmtGrams(s.fatG)}F'),
+        chip(
+          MacroColors.protein,
+          '${fmtGrams(s.proteinG)}P',
+          'Protein ${fmtGrams(s.proteinG)} g',
+        ),
+        chip(
+          MacroColors.carbs,
+          '${fmtGrams(s.carbsG)}C',
+          'Carbs ${fmtGrams(s.carbsG)} g',
+        ),
+        chip(
+          MacroColors.fat,
+          '${fmtGrams(s.fatG)}F',
+          'Fat ${fmtGrams(s.fatG)} g',
+        ),
       ],
     );
   }

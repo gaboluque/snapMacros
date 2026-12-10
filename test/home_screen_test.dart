@@ -7,6 +7,7 @@ import 'package:snap_macros/screens/my_foods_screen.dart';
 import 'package:snap_macros/screens/settings_screen.dart';
 import 'package:snap_macros/services/app_config.dart';
 import 'package:snap_macros/services/health_writer.dart';
+import 'package:snap_macros/theme.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
@@ -219,10 +220,7 @@ void main() {
       await h.pump(tester, const HomeScreen());
       expect(textOf(tester, 'daily-total-protein'), '25 / 100 g');
       expect(bar(tester, 'protein').value, closeTo(0.25, 0.001));
-      final scheme = Theme.of(
-        tester.element(find.byKey(const Key('macro-bar-protein'))),
-      ).colorScheme;
-      expect(bar(tester, 'protein').color, scheme.primary);
+      expect(bar(tester, 'protein').color, MacroColors.protein);
     });
 
     testWidgets('unset goals keep plain totals and the kcal-share bar', (
@@ -245,11 +243,7 @@ void main() {
       await h.pump(tester, const HomeScreen());
       expect(textOf(tester, 'daily-total-fat'), '15 / 10 g');
       expect(bar(tester, 'fat').value, 1);
-      final scheme = Theme.of(
-        tester.element(find.byKey(const Key('macro-bar-fat'))),
-      ).colorScheme;
-      expect(bar(tester, 'fat').color, isNot(scheme.error));
-      expect(bar(tester, 'fat').color, isNot(scheme.primary));
+      expect(bar(tester, 'fat').color, MacroColors.fat);
     });
 
     testWidgets('exactly at the goal counts as reached: neutral, full', (
@@ -260,11 +254,9 @@ void main() {
       h.repo.meals.add(meal(id: 'a', items: [item(400, 25, 50, 10)]));
       await h.pump(tester, const HomeScreen());
       expect(textOf(tester, 'daily-total-fat'), '10 / 10 g');
-      final scheme = Theme.of(
-        tester.element(find.byKey(const Key('macro-bar-fat'))),
-      ).colorScheme;
       expect(bar(tester, 'fat').value, 1);
-      expect(bar(tester, 'fat').color, scheme.onSurfaceVariant);
+      expect(bar(tester, 'fat').color, MacroColors.fat);
+      expect(find.byKey(const Key('goal-reached-fat')), findsOneWidget);
     });
 
     testWidgets('an existing kcal goal still works untouched', (tester) async {
