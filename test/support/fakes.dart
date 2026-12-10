@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:snap_macros/models/meal.dart';
+import 'package:snap_macros/models/suggestion.dart';
 import 'package:snap_macros/services/app_config.dart';
 import 'package:snap_macros/services/food_store.dart';
 import 'package:snap_macros/services/health_writer.dart';
@@ -161,6 +162,37 @@ class FakeEstimator implements MacroEstimator {
     return result!;
   }
 
+  List<Suggestion>? suggestResult;
+  Object? suggestError;
+  int suggestCalls = 0;
+  MacroGoals? lastGoals;
+  MacroTotals? lastTotals;
+  List<Meal>? lastTodaysMeals;
+  String? lastSuggestNote;
+  Uint8List? lastSuggestPhoto;
+
+  /// When set, suggest waits for it: lets a test see the loading state.
+  Completer<void>? suggestGate;
+
+  @override
+  Future<List<Suggestion>> suggest({
+    required MacroGoals goals,
+    required MacroTotals totals,
+    required List<Meal> todaysMeals,
+    String? note,
+    Uint8List? jpegBytes,
+  }) async {
+    suggestCalls++;
+    lastGoals = goals;
+    lastTotals = totals;
+    lastTodaysMeals = todaysMeals;
+    lastSuggestNote = note;
+    lastSuggestPhoto = jpegBytes;
+    await suggestGate?.future;
+    if (suggestError != null) throw suggestError!;
+    return suggestResult!;
+  }
+
   @override
   Future<void> testConnection() async {
     if (error != null) throw error!;
@@ -281,3 +313,24 @@ class PassthroughImagePrep implements ImagePrep {
   @override
   Future<Uint8List> thumbnail(Uint8List photo) async => photo;
 }
+
+Suggestion idea(
+  String name, {
+  List<String>? ingredients,
+  List<String>? steps,
+}) => Suggestion(
+  name: name,
+  why: 'adds 35 g protein',
+  kcal: 520,
+  proteinG: 35,
+  carbsG: 40,
+  fatG: 18,
+  ingredients: ingredients ?? ['150 g chicken breast', '1 cup rice'],
+  steps: steps ?? ['Grill the chicken', 'Serve on the rice'],
+);
+
+List<Suggestion> threeIdeas() => [
+  idea('Chicken bowl'),
+  idea('Tofu stir fry'),
+  idea('Greek yogurt and berries'),
+];

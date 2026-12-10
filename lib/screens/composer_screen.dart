@@ -14,14 +14,17 @@ import 'analyze_screen.dart';
 /// [AnalysisResult] once analysis succeeds; backing out of the analysis
 /// returns here with the text and photo intact.
 class ComposerScreen extends ConsumerStatefulWidget {
-  const ComposerScreen({super.key});
+  const ComposerScreen({super.key, this.initialText});
+
+  /// Prefills the note (an idea from the Ideas tab); still fully editable.
+  final String? initialText;
 
   @override
   ConsumerState<ComposerScreen> createState() => _ComposerScreenState();
 }
 
 class _ComposerScreenState extends ConsumerState<ComposerScreen> {
-  final _text = TextEditingController();
+  late final _text = TextEditingController(text: widget.initialText);
   Uint8List? _photo;
 
   @override

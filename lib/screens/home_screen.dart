@@ -16,6 +16,7 @@ import '../widgets/macro_widgets.dart';
 import 'analyze_screen.dart';
 import 'composer_screen.dart';
 import 'confirm_screen.dart';
+import 'ideas_screen.dart';
 import 'my_foods_screen.dart';
 import 'settings_screen.dart';
 
@@ -34,7 +35,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _loaded = false;
   int? _goal;
   MacroGoals _goals = const MacroGoals();
-  int _tab = 0; // 0 Today, 1 My foods
+  int _tab = 0; // 0 Today, 1 My foods, 2 Ideas
 
   /// Swiped away but not yet deleted: the undo window is still open.
   final _pending = <String>{};
@@ -79,7 +80,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     await _load();
   }
 
-  Future<void> _logMeal() async {
+  Future<void> _logMeal({String? initialText}) async {
     // Blocked before the composer opens when there is no key to use it with.
     if (await ref.read(appConfigProvider).apiKey() == null) {
       if (!mounted) return;
@@ -107,7 +108,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
     if (!mounted) return;
     final result = await Navigator.of(context).push<AnalysisResult>(
-      MaterialPageRoute(builder: (_) => const ComposerScreen()),
+      MaterialPageRoute(
+        builder: (_) => ComposerScreen(initialText: initialText),
+      ),
     );
     if (result == null || !mounted) return;
     await _push<void>(
@@ -634,7 +637,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final today = _tab == 0;
     return Scaffold(
       appBar: AppBar(
-        title: today
+        title: _tab == 2
+            ? const Text('Ideas')
+            : today
             ? Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -654,7 +659,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ],
       ),
       // Rebuilt on every switch so the foods list is fresh after logging.
-      body: today ? _today() : const MyFoodsScreen(),
+      body: switch (_tab) {
+        0 => _today(),
+        1 => const MyFoodsScreen(),
+        _ => IdeasScreen(
+          onOpenSettings: _openSettings,
+          onLogIt: (text) => _logMeal(initialText: text),
+        ),
+      },
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
         onDestinationSelected: (i) => setState(() => _tab = i),
@@ -670,6 +682,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             icon: Icon(Icons.restaurant_menu_outlined),
             selectedIcon: Icon(Icons.restaurant_menu),
             label: 'My foods',
+          ),
+          NavigationDestination(
+            key: Key('tab-ideas'),
+            icon: Icon(Icons.lightbulb_outline),
+            selectedIcon: Icon(Icons.lightbulb),
+            label: 'Ideas',
           ),
         ],
       ),

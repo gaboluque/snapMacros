@@ -8,6 +8,8 @@ import 'package:uuid/uuid.dart';
 
 import '../format.dart';
 import '../models/meal.dart';
+import '../models/suggestion.dart';
+import 'app_config.dart';
 import 'food_store.dart';
 
 enum EstimatorError { busy, invalidKey, badResponse, timeout, network, server }
@@ -328,6 +330,196 @@ class MacroEstimator {
       carbsG: number('carbs_g'),
       fatG: number('fat_g'),
     );
+  }
+
+  static const _suggestTool = <String, Object>{
+    'name': 'suggest_meals',
+    'description': 'Exactly three meal ideas for the rest of the day',
+    'input_schema': {
+      'type': 'object',
+      'properties': {
+        'suggestions': {
+          'type': 'array',
+          'minItems': 3,
+          'maxItems': 3,
+          'items': {
+            'type': 'object',
+            'properties': {
+              'name': {'type': 'string'},
+              'why': {
+                'type': 'string',
+                'description': 'One line, e.g. "adds 35 g protein"',
+              },
+              'kcal': {'type': 'number'},
+              'protein_g': {'type': 'number'},
+              'carbs_g': {'type': 'number'},
+              'fat_g': {'type': 'number'},
+              'ingredients': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': 'Each with its quantity, e.g. "150 g chicken"',
+              },
+              'steps': {
+                'type': 'array',
+                'items': {'type': 'string'},
+                'description': 'Short steps; empty for a dish from a menu',
+              },
+            },
+            'required': [
+              'name',
+              'why',
+              'kcal',
+              'protein_g',
+              'carbs_g',
+              'fat_g',
+              'ingredients',
+            ],
+          },
+        },
+      },
+      'required': ['suggestions'],
+    },
+  };
+
+  static String _suggestPrompt({
+    required MacroGoals goals,
+    required MacroTotals totals,
+    required List<Meal> meals,
+    required List<FoodEntry> known,
+    required String? note,
+    required bool hasPhoto,
+  }) {
+    String goal(String label, int? v, double eaten, String unit) => v == null
+        ? '$label: no goal (eaten ${fmt(eaten)} $unit)'
+        : '$label: goal $v $unit, eaten ${fmt(eaten)} $unit';
+    final b = StringBuffer(
+      'Suggest exactly 3 meals for the user to eat next, fitting what is left '
+      'of their daily targets. Each gets a one-line "why" that says what it '
+      'adds (e.g. "adds 35 g protein"), estimated kcal, protein, carbs and '
+      'fat for the whole meal, ingredients with quantities, and short steps. '
+      'If the note or photo is a restaurant menu, pick dishes from it and '
+      'leave steps empty. If it lists what the user has at home, cook from '
+      'that. With no note or photo, suggest from the targets alone. '
+      'Never shame the user for what they already ate.\n'
+      'Daily targets and today so far:\n'
+      '${goal('kcal', goals.kcal, totals.kcal, 'kcal')}\n'
+      '${goal('protein', goals.proteinG, totals.proteinG, 'g')}\n'
+      '${goal('carbs', goals.carbsG, totals.carbsG, 'g')}\n'
+      '${goal('fat', goals.fatG, totals.fatG, 'g')}\n',
+    );
+    if (meals.isNotEmpty) {
+      b.write("Today's meals:\n");
+      for (final m in meals) {
+        b.write(
+          '- ${m.name}: ${m.items.map((i) => i.food).join(', ')} '
+          '(${fmt(m.kcal)} kcal)\n',
+        );
+      }
+    }
+    if (known.isNotEmpty) {
+      b.write(
+        'Known foods (user-verified values per portion):\n'
+        '${known.map(_foodLine).join('\n')}\n',
+      );
+    }
+    final trimmed = note?.trim();
+    b.write(hasPhoto ? 'A photo is attached. ' : '');
+    b.write(
+      'User note: ${trimmed == null || trimmed.isEmpty ? 'none' : trimmed}',
+    );
+    return b.toString();
+  }
+
+  static const _suggestions = 3;
+
+  /// Three meal ideas for the rest of today; throws [EstimatorException] like
+  /// [estimate]. Nothing is stored.
+  Future<List<Suggestion>> suggest({
+    required MacroGoals goals,
+    required MacroTotals totals,
+    required List<Meal> todaysMeals,
+    String? note,
+    Uint8List? jpegBytes,
+  }) async {
+    final known = await foods?.promptFoods() ?? const <FoodEntry>[];
+    final response = await _send({
+      'model': await model(),
+      'max_tokens': 2048,
+      'tools': [_suggestTool],
+      'tool_choice': {'type': 'tool', 'name': 'suggest_meals'},
+      'messages': [
+        {
+          'role': 'user',
+          'content': [
+            if (jpegBytes != null)
+              {
+                'type': 'image',
+                'source': {
+                  'type': 'base64',
+                  'media_type': 'image/jpeg',
+                  'data': base64Encode(jpegBytes),
+                },
+              },
+            {
+              'type': 'text',
+              'text': _suggestPrompt(
+                goals: goals,
+                totals: totals,
+                meals: todaysMeals,
+                known: known,
+                note: note,
+                hasPhoto: jpegBytes != null,
+              ),
+            },
+          ],
+        },
+      ],
+    });
+    try {
+      return _parseSuggestions(response);
+    } on TypeError {
+      throw _badResponse;
+    }
+  }
+
+  List<Suggestion> _parseSuggestions(Map<String, Object?> response) {
+    final content = response['content'] as List<Object?>? ?? const [];
+    final block = content
+        .whereType<Map<String, Object?>>()
+        .where((b) => b['type'] == 'tool_use' && b['name'] == 'suggest_meals')
+        .firstOrNull;
+    if (block == null) throw _badResponse;
+    final input = block['input']! as Map<String, Object?>;
+    final raw = input['suggestions']! as List<Object?>;
+    if (raw.length != _suggestions) throw _badResponse;
+    return raw.map((r) {
+      final m = r! as Map<String, Object?>;
+      double number(String k) {
+        final v = m[k];
+        if (v is! num || v < 0 || v.isNaN) throw _badResponse;
+        return v.toDouble();
+      }
+
+      List<String> strings(String k) => (m[k] as List<Object?>? ?? const [])
+          .whereType<String>()
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+
+      final name = (m['name']! as String).trim();
+      final ingredients = strings('ingredients');
+      if (name.isEmpty || ingredients.isEmpty) throw _badResponse;
+      return Suggestion(
+        name: name,
+        why: (m['why'] as String? ?? '').trim(),
+        kcal: number('kcal'),
+        proteinG: number('protein_g'),
+        carbsG: number('carbs_g'),
+        fatG: number('fat_g'),
+        ingredients: ingredients,
+        steps: strings('steps'),
+      );
+    }).toList();
   }
 
   /// Cheap call used by Settings "Test connection"; throws [EstimatorException].
