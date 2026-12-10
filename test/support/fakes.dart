@@ -65,6 +65,13 @@ class FakeHealthWriter implements HealthWriter {
   final deleted = <String>[];
   int fixCalls = 0;
 
+  /// Runs before each write: lets a test look at storage mid-operation.
+  Future<void> Function(Meal)? onWrite;
+  Object? writeError;
+  Duration writeDelay = Duration.zero;
+  int _active = 0;
+  int maxConcurrentWrites = 0;
+
   @override
   Future<HealthStatus> status() async => statusResult;
   @override
@@ -72,7 +79,16 @@ class FakeHealthWriter implements HealthWriter {
   @override
   Future<bool> write(Meal meal) async {
     written.add(meal);
-    return writeResult;
+    _active++;
+    if (_active > maxConcurrentWrites) maxConcurrentWrites = _active;
+    try {
+      await onWrite?.call(meal);
+      if (writeDelay > Duration.zero) await Future<void>.delayed(writeDelay);
+      if (writeError != null) throw writeError!;
+      return writeResult;
+    } finally {
+      _active--;
+    }
   }
 
   @override
@@ -109,15 +125,15 @@ class FakeMealRepository implements MealRepository {
   }
 
   @override
-  Future<void> delete(String id) async {
-    if (deleteFails) throw DeleteFailedException(id);
+  Future<void> delete(String id, {bool localOnly = false}) async {
+    if (deleteFails && !localOnly) throw DeleteFailedException(id);
     meals.removeWhere((m) => m.id == id);
   }
 
   @override
-  Future<Meal> retrySync(String id) async {
+  Future<Meal?> retrySync(String id) async {
     retried.add(id);
-    return meals.firstWhere((m) => m.id == id);
+    return meals.where((m) => m.id == id).firstOrNull;
   }
 
   @override

@@ -520,6 +520,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(h.repo.meals, hasLength(1));
       expect(find.textContaining('Kept'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('remove-local')));
+      await tester.pumpAndSettle();
+      expect(h.repo.meals, isEmpty);
     });
 
     testWidgets('a new meal still offers Discard only', (tester) async {

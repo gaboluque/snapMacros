@@ -12,7 +12,20 @@ import '../models/suggestion.dart';
 import 'app_config.dart';
 import 'food_store.dart';
 
-enum EstimatorError { busy, invalidKey, badResponse, timeout, network, server }
+enum EstimatorError {
+  busy,
+  invalidKey,
+  badResponse,
+  timeout,
+  network,
+  server,
+
+  /// 400/413: Claude refused the request itself (e.g. an oversized image).
+  rejected,
+
+  /// 403: the key is valid but not allowed to do this.
+  forbidden,
+}
 
 class EstimatorException implements Exception {
   const EstimatorException(this.kind, this.message);
@@ -547,7 +560,10 @@ class MacroEstimator {
       );
     }
     final encoded = jsonEncode(body);
+    // One retry for anything transient: busy (429/529), server hiccups
+    // (500/502/503), a timeout or a dropped connection.
     for (var attempt = 1; ; attempt++) {
+      final retry = attempt == 1;
       final http.Response response;
       try {
         response = await client
@@ -562,11 +578,19 @@ class MacroEstimator {
             )
             .timeout(timeout);
       } on TimeoutException {
+        if (retry) {
+          await delay(const Duration(seconds: 2));
+          continue;
+        }
         throw const EstimatorException(
           EstimatorError.timeout,
           'Claude took too long, try again',
         );
       } on http.ClientException {
+        if (retry) {
+          await delay(const Duration(seconds: 2));
+          continue;
+        }
         throw const EstimatorException(
           EstimatorError.network,
           'No connection, try again',
@@ -575,16 +599,38 @@ class MacroEstimator {
 
       final status = response.statusCode;
       if (status == 429 || status == 529) {
-        if (attempt == 1) {
-          await delay(const Duration(seconds: 2));
+        if (retry) {
+          await delay(_retryAfter(response));
           continue;
         }
         throw const EstimatorException(EstimatorError.busy, 'Busy, try again');
+      }
+      if (const {500, 502, 503}.contains(status)) {
+        if (retry) {
+          await delay(_retryAfter(response));
+          continue;
+        }
+        throw EstimatorException(
+          EstimatorError.server,
+          'Claude error (HTTP $status), try again',
+        );
       }
       if (status == 401) {
         throw const EstimatorException(
           EstimatorError.invalidKey,
           'API key invalid',
+        );
+      }
+      if (status == 403) {
+        throw const EstimatorException(
+          EstimatorError.forbidden,
+          'This API key is not allowed to do that. Check its permissions.',
+        );
+      }
+      if (status == 400 || status == 413) {
+        throw const EstimatorException(
+          EstimatorError.rejected,
+          "Claude couldn't accept that request. Try a smaller or different photo.",
         );
       }
       if (status < 200 || status >= 300) {
@@ -603,6 +649,14 @@ class MacroEstimator {
       _reportUsage(decoded['usage']);
       return decoded;
     }
+  }
+
+  /// The server's `retry-after` (seconds), else 2 s; never more than 10 s so
+  /// the user is not left waiting.
+  static Duration _retryAfter(http.Response r) {
+    final secs = int.tryParse(r.headers['retry-after'] ?? '');
+    if (secs == null || secs < 0) return const Duration(seconds: 2);
+    return Duration(seconds: secs > 10 ? 10 : secs);
   }
 
   void _reportUsage(Object? usage) {

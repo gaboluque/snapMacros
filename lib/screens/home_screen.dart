@@ -141,6 +141,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   Future<void> _retry(Meal meal) async {
+    // null: the meal was deleted meanwhile; the reload below drops its row.
     await ref.read(mealRepositoryProvider).retrySync(meal.id);
     await _load();
   }
@@ -167,8 +168,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         await repo.delete(meal.id);
       } on DeleteFailedException {
         messenger.showSnackBar(
-          const SnackBar(
-            content: Text('Could not remove it from Health Connect. Kept.'),
+          SnackBar(
+            content: const Text(
+              'Could not remove it from Health Connect. Kept.',
+            ),
+            action: SnackBarAction(
+              key: const Key('remove-local'),
+              label: 'Remove from app only',
+              onPressed: () async {
+                await repo.delete(meal.id, localOnly: true);
+                if (mounted) await _load();
+              },
+            ),
           ),
         );
       } finally {

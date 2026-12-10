@@ -44,7 +44,7 @@ void main() {
     await repo().add(meal());
     health.writeResult = true;
     final retried = await repo().retrySync('meal-1');
-    expect(retried.synced, true);
+    expect(retried!.synced, true);
     expect(health.written, hasLength(2));
     expect((await repo().list()).single.synced, true);
   });
@@ -113,5 +113,84 @@ void main() {
     final all = await restarted.list();
     expect(all.single.id, 'meal-1');
     expect(all.single.items, hasLength(2));
+  });
+
+  group('data safety', () {
+    test('an unsynced meal can always be deleted, without asking HC', () async {
+      health.writeResult = false;
+      final r = repo();
+      await r.add(meal());
+      health.deleteResult = false;
+      await r.delete('meal-1');
+      expect(await r.list(), isEmpty);
+      expect(health.deleted, isEmpty);
+    });
+
+    test(
+      '"remove from app only" deletes a synced meal HC cannot delete',
+      () async {
+        final r = repo();
+        await r.add(meal());
+        health.deleteResult = false;
+        await r.delete('meal-1', localOnly: true);
+        expect(await r.list(), isEmpty);
+      },
+    );
+
+    test('add persists locally (unsynced) before the HC write', () async {
+      var seenInPrefs = false;
+      health.onWrite = (m) async {
+        seenInPrefs = (prefs.getString('meals') ?? '').contains('meal-1');
+      };
+      await repo().add(meal());
+      expect(seenInPrefs, true);
+      expect((await repo().list()).single.synced, true);
+    });
+
+    test('a throwing HC write leaves the meal stored as not synced', () async {
+      health.writeError = StateError('boom');
+      final r = repo();
+      await expectLater(r.add(meal()), throwsStateError);
+      final stored = await r.list();
+      expect(stored.single.synced, false);
+    });
+
+    test(
+      'a failed update keeps the edit locally and marks it not synced',
+      () async {
+        final r = repo();
+        final first = await r.add(meal());
+        health.writeResult = false;
+        await r.update(first.copyWith(items: [rice(quantity: 2)]));
+        final stored = (await r.list()).single;
+        expect(stored.kcal, 400);
+        expect(stored.synced, false);
+      },
+    );
+
+    test('operations are serialized: HC writes never overlap', () async {
+      health.writeDelay = const Duration(milliseconds: 20);
+      final r = repo();
+      await Future.wait([
+        r.add(meal(id: 'a')),
+        r.add(meal(id: 'b')),
+        r.add(meal(id: 'c')),
+      ]);
+      expect(health.maxConcurrentWrites, 1);
+      expect(await r.list(), hasLength(3));
+    });
+
+    test('a corrupt meals blob is backed up and Home still loads', () async {
+      await prefs.setString('meals', '{not json');
+      final r = repo();
+      expect(await r.list(), isEmpty);
+      expect(prefs.getString('meals.corrupt'), '{not json');
+      await r.add(meal());
+      expect(await r.list(), hasLength(1));
+    });
+
+    test('retrySync for a meal that is gone returns null', () async {
+      expect(await repo().retrySync('nope'), isNull);
+    });
   });
 }

@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:developer' as developer;
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/meal.dart';
+import 'async_lock.dart';
 
 /// One remembered food. Macros are for ONE portion of [unitLabel].
 class FoodEntry {
@@ -83,17 +85,34 @@ class FoodStore {
   static String keyFor(String name) =>
       name.trim().toLowerCase().replaceAll(RegExp(r'\s+'), ' ');
 
+  final _lock = AsyncLock();
+  static const _backupKey = 'foods.v1.corrupt';
+
+  /// Tolerant: one unreadable entry is skipped, an unreadable blob is backed
+  /// up and read as empty, so remembered foods can never break logging.
   Map<String, FoodEntry> _read() {
     final raw = prefs.getString(_prefsKey);
     if (raw == null) return {};
-    // A corrupt blob raises (surfaces in the error tracker) instead of being
-    // silently dropped.
-    final list = jsonDecode(raw) as List<Object?>;
-    return {
-      for (final m in list)
-        if (FoodEntry.fromJson(m! as Map<String, Object?>) case final e)
-          e.name: e,
-    };
+    final out = <String, FoodEntry>{};
+    var skipped = 0;
+    try {
+      for (final m in jsonDecode(raw) as List<Object?>) {
+        try {
+          final e = FoodEntry.fromJson(m! as Map<String, Object?>);
+          out[e.name] = e;
+        } on Object catch (e) {
+          skipped++;
+          developer.log('Skipped an unreadable food: ${e.runtimeType}');
+        }
+      }
+    } on Object catch (e) {
+      developer.log('Foods blob unreadable: ${e.runtimeType}');
+      prefs.setString(_backupKey, raw);
+      prefs.remove(_prefsKey);
+      return {};
+    }
+    if (skipped > 0) prefs.setString(_backupKey, raw);
+    return out;
   }
 
   Future<void> _write(Map<String, FoodEntry> all) => prefs.setString(
@@ -112,7 +131,10 @@ class FoodStore {
   /// (only its lastUsed moves). Evicts least recently used non-corrected
   /// entries beyond [cap]; when every other entry is corrected, the least
   /// recently used corrected one goes. The entries just upserted stay.
-  Future<void> upsertItems(List<MealItem> items) async {
+  Future<void> upsertItems(List<MealItem> items) =>
+      _lock.synchronized(() async => _upsertItems(items));
+
+  Future<void> _upsertItems(List<MealItem> items) async {
     if (items.isEmpty) return;
     final all = _read();
     final touched = <String>{};
@@ -153,7 +175,10 @@ class FoodStore {
 
   /// The My foods edit: replaces the entry stored under [key] (rename allowed)
   /// and marks it corrected.
-  Future<void> update(String key, FoodEntry edited) async {
+  Future<void> update(String key, FoodEntry edited) =>
+      _lock.synchronized(() async => _update(key, edited));
+
+  Future<void> _update(String key, FoodEntry edited) async {
     final all = _read()..remove(key);
     final newKey = keyFor(edited.name);
     all[newKey] = edited.copyWith(
@@ -164,10 +189,10 @@ class FoodStore {
     await _write(all);
   }
 
-  Future<void> delete(String key) async {
+  Future<void> delete(String key) => _lock.synchronized(() async {
     final all = _read()..remove(key);
     await _write(all);
-  }
+  });
 
   /// Prompt selection: all corrected entries plus the most recently used
   /// others, [max] in total.

@@ -478,5 +478,32 @@ void main() {
       expect(find.byKey(const Key('meal-a')), findsOneWidget);
       expect(find.textContaining('Kept'), findsOneWidget);
     });
+
+    testWidgets('the failure offers "Remove from app only"', (tester) async {
+      await h.init();
+      h.repo
+        ..meals.add(meal(id: 'a', synced: true))
+        ..deleteFails = true;
+      await h.pump(tester, const HomeScreen());
+      await swipe(tester);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const Key('remove-local')));
+      await tester.pumpAndSettle();
+      expect(h.repo.meals, isEmpty);
+      expect(find.byKey(const Key('meal-a')), findsNothing);
+    });
+
+    testWidgets('Retry for a meal deleted meanwhile does not crash', (
+      tester,
+    ) async {
+      await h.init();
+      h.repo.meals.add(meal(id: 'a', synced: false));
+      await h.pump(tester, const HomeScreen());
+      h.repo.meals.clear();
+      await tester.tap(find.byKey(const Key('retry-a')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 }

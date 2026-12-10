@@ -185,6 +185,34 @@ void main() {
       expect(await store.promptFoods(), hasLength(2));
     });
   });
+
+  group('data safety', () {
+    test('one bad entry is skipped, the others survive', () async {
+      await store.upsertItems([named('rice'), named('beans')]);
+      final raw = prefs.getString('foods.v1')!;
+      await prefs.setString(
+        'foods.v1',
+        raw.replaceFirst(']', ',{"name":"broken"}]'),
+      );
+      final foods = await build().list();
+      expect(foods.map((f) => f.name).toSet(), {'rice', 'beans'});
+    });
+
+    test('a corrupt blob is backed up and the store starts empty', () async {
+      await prefs.setString('foods.v1', 'not json');
+      expect(await build().list(), isEmpty);
+      expect(prefs.getString('foods.v1.corrupt'), 'not json');
+      await build().upsertItems([named('rice')]);
+      expect(await build().list(), hasLength(1));
+    });
+
+    test('concurrent upserts keep every food', () async {
+      await Future.wait([
+        for (var i = 0; i < 5; i++) store.upsertItems([named('food $i')]),
+      ]);
+      expect(await store.list(), hasLength(5));
+    });
+  });
 }
 
 extension on MealItem {

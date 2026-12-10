@@ -326,6 +326,85 @@ void main() {
       );
     }
 
+    for (final status in [500, 502, 503]) {
+      test('$status is retried once and then succeeds', () async {
+        var calls = 0;
+        final est = build(
+          MockClient(
+            (_) async => ++calls == 1 ? http.Response('', status) : ok(),
+          ),
+        );
+        expect((await est.estimate(photo)).items, isNotEmpty);
+        expect(calls, 2);
+      });
+    }
+
+    test('a timeout is retried once', () async {
+      var calls = 0;
+      final est = build(
+        MockClient((_) {
+          if (++calls == 1) return Completer<http.Response>().future;
+          return Future.value(ok());
+        }),
+        timeout: const Duration(milliseconds: 20),
+      );
+      expect((await est.estimate(photo)).items, isNotEmpty);
+      expect(calls, 2);
+    });
+
+    test('a dropped connection is retried once', () async {
+      var calls = 0;
+      final est = build(
+        MockClient((_) async {
+          if (++calls == 1) throw http.ClientException('reset');
+          return ok();
+        }),
+      );
+      expect((await est.estimate(photo)).items, isNotEmpty);
+      expect(calls, 2);
+    });
+
+    test('retry-after is respected (capped at 10 s)', () async {
+      for (final (header, want) in [('5', 5), ('600', 10)]) {
+        var calls = 0;
+        final delays = <Duration>[];
+        final est = build(
+          MockClient(
+            (_) async => ++calls == 1
+                ? http.Response('', 429, headers: {'retry-after': header})
+                : ok(),
+          ),
+          delays: delays,
+        );
+        await est.estimate(photo);
+        expect(delays, [Duration(seconds: want)], reason: header);
+      }
+    });
+
+    test('400 and 403 say what is wrong, with no retry', () async {
+      for (final (status, kind) in [
+        (400, EstimatorError.rejected),
+        (403, EstimatorError.forbidden),
+      ]) {
+        var calls = 0;
+        final est = build(
+          MockClient((_) async {
+            calls++;
+            return http.Response('', status);
+          }),
+        );
+        await expectLater(
+          est.estimate(photo),
+          throwsA(
+            isA<EstimatorException>()
+                .having((e) => e.kind, 'kind', kind)
+                .having((e) => e.message, 'message', isNot(contains('HTTP'))),
+          ),
+        );
+        expect(calls, 1);
+      }
+    });
+
     test('401 says the API key is invalid, with no retry', () async {
       var calls = 0;
       final est = build(

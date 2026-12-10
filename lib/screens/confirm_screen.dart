@@ -784,8 +784,18 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
       await ref.read(mealRepositoryProvider).delete(_meal.id);
     } on DeleteFailedException {
       messenger.showSnackBar(
-        const SnackBar(
-          content: Text('Could not remove it from Health Connect. Kept.'),
+        SnackBar(
+          content: const Text('Could not remove it from Health Connect. Kept.'),
+          action: SnackBarAction(
+            key: const Key('remove-local'),
+            label: 'Remove from app only',
+            onPressed: () async {
+              await ref
+                  .read(mealRepositoryProvider)
+                  .delete(_meal.id, localOnly: true);
+              if (navigator.mounted) navigator.pop();
+            },
+          ),
         ),
       );
       return;
