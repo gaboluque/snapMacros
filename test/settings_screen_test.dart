@@ -103,6 +103,73 @@ void main() {
     });
   });
 
+  group('macro goals', () {
+    Future<void> enter(WidgetTester t, String key, String v) async {
+      await t.ensureVisible(find.byKey(Key(key)));
+      await t.enterText(find.byKey(Key(key)), v);
+    }
+
+    Future<void> save(WidgetTester t) async {
+      await t.ensureVisible(find.byKey(const Key('goal-save')));
+      await t.tap(find.byKey(const Key('goal-save')));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('four targets are saved together', (tester) async {
+      await h.init();
+      await h.pump(tester, const SettingsScreen());
+      await enter(tester, 'goal-field', '2100');
+      await enter(tester, 'goal-protein-field', '150');
+      await enter(tester, 'goal-carbs-field', '240');
+      await enter(tester, 'goal-fat-field', '70');
+      await save(tester);
+      final g = await h.config.macroGoals();
+      expect([g.kcal, g.proteinG, g.carbsG, g.fatG], [2100, 150, 240, 70]);
+    });
+
+    testWidgets('stored targets are shown and a blank clears only that one', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setMacroGoals(
+        const MacroGoals(kcal: 2000, proteinG: 120, carbsG: 200, fatG: 60),
+      );
+      await h.pump(tester, const SettingsScreen());
+      await tester.ensureVisible(find.byKey(const Key('goal-protein-field')));
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('goal-protein-field')))
+            .controller!
+            .text,
+        '120',
+      );
+      await enter(tester, 'goal-protein-field', '');
+      await save(tester);
+      final g = await h.config.macroGoals();
+      expect(g.proteinG, isNull);
+      expect(g.kcal, 2000);
+      expect(g.fatG, 60);
+    });
+
+    for (final bad in ['0', '100000']) {
+      testWidgets('"$bad" is refused with a message and nothing is saved', (
+        tester,
+      ) async {
+        await h.init();
+        await h.pump(tester, const SettingsScreen());
+        await enter(tester, 'goal-field', '2000');
+        await enter(tester, 'goal-fat-field', bad);
+        await save(tester);
+        expect(
+          find.text('Goals are whole numbers from 1 to 99999'),
+          findsOneWidget,
+        );
+        expect((await h.config.macroGoals()).kcal, isNull);
+        expect((await h.config.macroGoals()).fatG, isNull);
+      });
+    }
+  });
+
   testWidgets('My foods moved to a tab: no tile in Settings', (tester) async {
     await h.init();
     await h.pump(tester, const SettingsScreen());

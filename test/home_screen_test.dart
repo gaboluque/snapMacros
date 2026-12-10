@@ -5,6 +5,7 @@ import 'package:snap_macros/screens/composer_screen.dart';
 import 'package:snap_macros/screens/home_screen.dart';
 import 'package:snap_macros/screens/my_foods_screen.dart';
 import 'package:snap_macros/screens/settings_screen.dart';
+import 'package:snap_macros/services/app_config.dart';
 import 'package:snap_macros/services/health_writer.dart';
 
 import 'support/fakes.dart';
@@ -197,6 +198,73 @@ void main() {
       await h.pump(tester, const HomeScreen());
       expect(textOf(tester, 'goal-remaining'), isNot(contains('-')));
       expect(textOf(tester, 'goal-remaining'), contains('over'));
+    });
+  });
+
+  group('macro goals on Today (slice 1)', () {
+    MealItem item(double kcal, double p, double c, double f) => MealItem(
+      food: 'Mix',
+      quantity: 1,
+      unitLabel: 'bowl',
+      grams: 100,
+      kcal: kcal,
+      proteinG: p,
+      carbsG: c,
+      fatG: f,
+    );
+
+    LinearProgressIndicator bar(WidgetTester t, String k) =>
+        t.widget<LinearProgressIndicator>(find.byKey(Key('macro-bar-$k')));
+
+    testWidgets('a set goal shows consumed / goal and progress towards it', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setMacroGoals(const MacroGoals(proteinG: 100));
+      h.repo.meals.add(meal(id: 'a', items: [item(400, 25, 50, 11)]));
+      await h.pump(tester, const HomeScreen());
+      expect(textOf(tester, 'daily-total-protein'), '25 / 100 g');
+      expect(bar(tester, 'protein').value, closeTo(0.25, 0.001));
+      final scheme = Theme.of(
+        tester.element(find.byKey(const Key('macro-bar-protein'))),
+      ).colorScheme;
+      expect(bar(tester, 'protein').color, scheme.primary);
+    });
+
+    testWidgets('unset goals keep plain totals and the kcal-share bar', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setMacroGoals(const MacroGoals(proteinG: 100));
+      h.repo.meals.add(meal(id: 'a', items: [item(400, 25, 50, 11)]));
+      await h.pump(tester, const HomeScreen());
+      expect(textOf(tester, 'daily-total-carbs'), '50 g');
+      expect(bar(tester, 'carbs').value, closeTo(200 / 400, 0.001));
+    });
+
+    testWidgets('reaching or passing a goal is calm: full bar, never red', (
+      tester,
+    ) async {
+      await h.init();
+      await h.config.setMacroGoals(const MacroGoals(fatG: 10));
+      h.repo.meals.add(meal(id: 'a', items: [item(400, 25, 50, 15)]));
+      await h.pump(tester, const HomeScreen());
+      expect(textOf(tester, 'daily-total-fat'), '15 / 10 g');
+      expect(bar(tester, 'fat').value, 1);
+      final scheme = Theme.of(
+        tester.element(find.byKey(const Key('macro-bar-fat'))),
+      ).colorScheme;
+      expect(bar(tester, 'fat').color, isNot(scheme.error));
+      expect(bar(tester, 'fat').color, isNot(scheme.primary));
+    });
+
+    testWidgets('an existing kcal goal still works untouched', (tester) async {
+      await h.init();
+      await h.config.setDailyGoalKcal(2000);
+      h.repo.meals.add(meal(id: 'a'));
+      await h.pump(tester, const HomeScreen());
+      expect(textOf(tester, 'goal-remaining'), '1635 kcal left');
+      expect(textOf(tester, 'goal-target'), '365 / 2000 kcal');
     });
   });
 

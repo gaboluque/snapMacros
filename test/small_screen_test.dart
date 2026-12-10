@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:snap_macros/models/meal.dart';
 import 'package:snap_macros/screens/home_screen.dart';
+import 'package:snap_macros/screens/settings_screen.dart';
+import 'package:snap_macros/services/app_config.dart';
 
 import 'support/fakes.dart';
 import 'support/harness.dart';
@@ -31,6 +33,21 @@ void main() {
       await h.pump(tester, const HomeScreen());
       expect(tester.takeException(), isNull);
       expect(find.byKey(const Key('retry-a')), findsOneWidget);
+    });
+
+    testWidgets('Settings goals and Today with goals, 320 dp, text x$scale', (
+      tester,
+    ) async {
+      small(tester, scale);
+      await h.config.setMacroGoals(
+        const MacroGoals(kcal: 2000, proteinG: 150, carbsG: 250, fatG: 70),
+      );
+      h.repo.meals.add(meal(id: 'a'));
+      await h.pump(tester, const HomeScreen());
+      expect(tester.takeException(), isNull);
+      await h.pump(tester, const SettingsScreen());
+      await tester.ensureVisible(find.byKey(const Key('goal-fat-field')));
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('Confirm with an open item, 320 dp, text x$scale', (

@@ -12,6 +12,24 @@ abstract class SecureStore {
   Future<void> delete(String key);
 }
 
+/// Optional daily targets; null means "no goal, just show totals".
+class MacroGoals {
+  const MacroGoals({this.kcal, this.proteinG, this.carbsG, this.fatG});
+  final int? kcal, proteinG, carbsG, fatG;
+
+  static const max = 99999;
+
+  /// Whole number 1..[max], else null (blank and invalid both give null).
+  static int? parse(String text) {
+    final v = int.tryParse(text.trim());
+    return v != null && v >= 1 && v <= max ? v : null;
+  }
+
+  /// Blank is valid (it clears the goal); anything else must [parse].
+  static bool isValid(String text) =>
+      text.trim().isEmpty || parse(text) != null;
+}
+
 class AppConfig {
   AppConfig({
     required this.secure,
@@ -24,7 +42,11 @@ class AppConfig {
   final String dartDefineApiKey;
 
   static const _modelKey = 'model';
+  // The kcal key predates macro goals and is kept as is: no migration.
   static const _goalKey = 'daily_goal_kcal';
+  static const _proteinKey = 'daily_goal_protein_g';
+  static const _carbsKey = 'daily_goal_carbs_g';
+  static const _fatKey = 'daily_goal_fat_g';
 
   /// Secure storage wins over the dart-define; blank counts as unset.
   Future<String?> apiKey() async {
@@ -54,5 +76,21 @@ class AppConfig {
     } else {
       await prefs.setInt(_goalKey, kcal);
     }
+  }
+
+  Future<MacroGoals> macroGoals() async => MacroGoals(
+    kcal: prefs.getInt(_goalKey),
+    proteinG: prefs.getInt(_proteinKey),
+    carbsG: prefs.getInt(_carbsKey),
+    fatG: prefs.getInt(_fatKey),
+  );
+
+  Future<void> setMacroGoals(MacroGoals g) async {
+    Future<void> put(String key, int? v) =>
+        v == null ? prefs.remove(key) : prefs.setInt(key, v);
+    await put(_goalKey, g.kcal);
+    await put(_proteinKey, g.proteinG);
+    await put(_carbsKey, g.carbsG);
+    await put(_fatKey, g.fatG);
   }
 }

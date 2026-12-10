@@ -18,6 +18,9 @@ class SettingsScreen extends ConsumerStatefulWidget {
 class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _keyController = TextEditingController();
   final _goalController = TextEditingController();
+  final _proteinController = TextEditingController();
+  final _carbsController = TextEditingController();
+  final _fatController = TextEditingController();
   bool _showKey = false;
   bool _goalLoaded = false;
   bool _hasKey = false;
@@ -36,6 +39,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   void dispose() {
     _keyController.dispose();
     _goalController.dispose();
+    _proteinController.dispose();
+    _carbsController.dispose();
+    _fatController.dispose();
     super.dispose();
   }
 
@@ -44,11 +50,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final hasKey = await config.apiKey() != null;
     final model = await config.model();
     final status = await ref.read(healthWriterProvider).status();
-    final goal = await config.dailyGoalKcal();
+    final goals = await config.macroGoals();
     if (!mounted) return;
     // Prefill once; later reloads must not overwrite what the user is typing.
     if (!_goalLoaded) {
-      _goalController.text = goal?.toString() ?? '';
+      _goalController.text = goals.kcal?.toString() ?? '';
+      _proteinController.text = goals.proteinG?.toString() ?? '';
+      _carbsController.text = goals.carbsG?.toString() ?? '';
+      _fatController.text = goals.fatG?.toString() ?? '';
       _goalLoaded = true;
     }
     setState(() {
@@ -71,25 +80,37 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     await _load();
   }
 
-  /// Empty clears the goal; anything else must be a whole number above zero.
+  /// A blank field clears that goal; anything else must be a whole number
+  /// from 1 to 99999. One bad field refuses the whole save.
   Future<void> _saveGoal() async {
-    final text = _goalController.text.trim();
+    final texts = [
+      _goalController,
+      _proteinController,
+      _carbsController,
+      _fatController,
+    ].map((c) => c.text).toList();
     final messenger = ScaffoldMessenger.of(context);
-    final config = ref.read(appConfigProvider);
-    if (text.isEmpty) {
-      await config.setDailyGoalKcal(null);
-      messenger.showSnackBar(const SnackBar(content: Text('Goal removed')));
-      return;
-    }
-    final kcal = int.tryParse(text);
-    if (kcal == null || kcal <= 0) {
+    if (!texts.every(MacroGoals.isValid)) {
       messenger.showSnackBar(
-        const SnackBar(content: Text('Enter a whole number above 0')),
+        const SnackBar(
+          content: Text('Goals are whole numbers from 1 to 99999'),
+        ),
       );
       return;
     }
-    await config.setDailyGoalKcal(kcal);
-    messenger.showSnackBar(const SnackBar(content: Text('Goal saved')));
+    final v = texts.map(MacroGoals.parse).toList();
+    await ref
+        .read(appConfigProvider)
+        .setMacroGoals(
+          MacroGoals(kcal: v[0], proteinG: v[1], carbsG: v[2], fatG: v[3]),
+        );
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          v.every((g) => g == null) ? 'Goals removed' : 'Goals saved',
+        ),
+      ),
+    );
   }
 
   Future<void> _setModel(String model) async {
@@ -171,6 +192,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       onTap: () => _setModel(model),
     );
   }
+
+  /// Grams per day; the three sit in one row, so labels stay short.
+  Widget _goalField(String key, String label, TextEditingController c) =>
+      Expanded(
+        child: TextField(
+          key: Key(key),
+          controller: c,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          onSubmitted: (_) => _saveGoal(),
+          decoration: InputDecoration(labelText: label, suffixText: 'g'),
+        ),
+      );
 
   Widget _statusRow() {
     final scheme = Theme.of(context).colorScheme;
@@ -288,7 +322,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               _modelTile(haikuModel, 'Haiku, faster and cheaper'),
             ], pad: false),
             _section('Health Connect', [_statusRow()]),
-            _section('Daily goal', [
+            _section('Daily goals', [
               TextField(
                 key: const Key('goal-field'),
                 controller: _goalController,
@@ -300,6 +334,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   hintText: 'Leave empty for no goal',
                   suffixText: 'kcal',
                 ),
+              ),
+              const SizedBox(height: Space.md),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _goalField(
+                    'goal-protein-field',
+                    'Protein',
+                    _proteinController,
+                  ),
+                  const SizedBox(width: Space.sm),
+                  _goalField('goal-carbs-field', 'Carbs', _carbsController),
+                  const SizedBox(width: Space.sm),
+                  _goalField('goal-fat-field', 'Fat', _fatController),
+                ],
               ),
               const SizedBox(height: Space.md),
               Align(

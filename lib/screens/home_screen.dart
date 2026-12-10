@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../format.dart';
 import '../models/meal.dart';
 import '../providers.dart';
+import '../services/app_config.dart';
 import '../services/health_writer.dart';
 import '../services/meal_repository.dart';
 import '../theme.dart';
@@ -32,6 +33,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   HealthStatus _status = HealthStatus.ready;
   bool _loaded = false;
   int? _goal;
+  MacroGoals _goals = const MacroGoals();
   int _tab = 0; // 0 Today, 1 My foods
 
   /// Swiped away but not yet deleted: the undo window is still open.
@@ -55,14 +57,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _load() async {
     final meals = await ref.read(mealRepositoryProvider).forDay(DateTime.now());
     final status = await ref.read(healthWriterProvider).status();
-    final goal = await ref.read(appConfigProvider).dailyGoalKcal();
+    final goals = await ref.read(appConfigProvider).macroGoals();
     if (!mounted) return;
     setState(() {
       _meals = [
         for (final m in meals)
           if (!_pending.contains(m.id)) m,
       ];
-      _goal = goal;
+      _goals = goals;
+      _goal = goals.kcal;
       _status = status;
       _loaded = true;
     });
@@ -241,9 +244,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     String barKey,
     double grams,
     double share,
-    Color color,
-  ) {
+    Color color, {
+    int? goal,
+  }) {
     final theme = Theme.of(context);
+    // With a goal the bar is progress towards it: accent until reached, then
+    // a calm neutral (never red). Without one it stays the kcal share.
+    final reached = goal != null && grams >= goal;
+    final barColor = goal == null
+        ? color
+        : reached
+        ? theme.colorScheme.onSurfaceVariant
+        : theme.colorScheme.primary;
+    final value = goal == null ? share : (grams / goal).clamp(0.0, 1.0);
     return Column(
       children: [
         Row(
@@ -259,7 +272,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             Text(
-              '${fmtGrams(grams)} g',
+              goal == null
+                  ? '${fmtGrams(grams)} g'
+                  : '${fmtGrams(grams)} / $goal g',
               key: Key(key),
               textAlign: TextAlign.right,
               style: theme.textTheme.labelLarge,
@@ -271,9 +286,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           borderRadius: BorderRadius.circular(3),
           child: LinearProgressIndicator(
             key: Key(barKey),
-            value: share,
+            value: value,
             minHeight: 6,
-            color: color,
+            color: barColor,
             backgroundColor: theme.colorScheme.surfaceContainerHighest,
           ),
         ),
@@ -327,7 +342,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             child!,
           ],
         ),
-        child: kcalText,
+        // Scales down inside the ring instead of overflowing with big text.
+        child: Padding(
+          padding: const EdgeInsets.all(Space.lg),
+          child: FittedBox(fit: BoxFit.scaleDown, child: kcalText),
+        ),
       ),
     );
     return Card(
@@ -354,7 +373,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                         const SizedBox(height: Space.xs),
                         Text(
-                          'Goal ${fmtKcal(goal.toDouble())} kcal',
+                          '${fmtKcal(kcal)} / ${fmtKcal(goal.toDouble())} kcal',
                           key: const Key('goal-target'),
                           style: theme.textTheme.bodyMedium?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
@@ -375,6 +394,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               protein,
               share(protein, 4),
               MacroColors.protein,
+              goal: _goals.proteinG,
             ),
             const SizedBox(height: Space.sm),
             _macroRow(
@@ -384,6 +404,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               carbs,
               share(carbs, 4),
               MacroColors.carbs,
+              goal: _goals.carbsG,
             ),
             const SizedBox(height: Space.sm),
             _macroRow(
@@ -393,6 +414,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               fat,
               share(fat, 9),
               MacroColors.fat,
+              goal: _goals.fatG,
             ),
           ],
         ),
