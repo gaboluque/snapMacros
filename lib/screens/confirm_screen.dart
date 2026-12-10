@@ -11,6 +11,7 @@ import '../providers.dart';
 import '../services/macro_estimator.dart';
 import '../services/meal_repository.dart';
 import '../theme.dart';
+import '../widgets/food_picker_sheet.dart';
 import '../widgets/macro_widgets.dart';
 import '../widgets/note_input.dart';
 
@@ -122,6 +123,30 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
     final items = List.of(_meal.items)..[i] = _draft!;
     setState(() => _meal = _meal.copyWith(items: items));
     Navigator.of(sheet).pop();
+  }
+
+  /// Adds one portion of a remembered food, with no Claude call. The same food
+  /// twice is two items (simplest; the editor changes either quantity).
+  Future<void> _addFromFoods() async {
+    final foods = await ref.read(foodStoreProvider).list();
+    if (!mounted) return;
+    final picked = await showFoodPicker(context, foods);
+    if (picked == null || !mounted) return;
+    final item = MealItem(
+      food: picked.name,
+      quantity: 1,
+      unitLabel: picked.unitLabel,
+      grams: picked.gramsPerPortion,
+      kcal: picked.kcal,
+      proteinG: picked.proteinG,
+      carbsG: picked.carbsG,
+      fatG: picked.fatG,
+    );
+    setState(() {
+      _meal = _meal.copyWith(items: [..._meal.items, item]);
+      _original.add(item.quantity);
+      _originalGrams.add(item.grams);
+    });
   }
 
   Future<void> _confirmDelete(int i, BuildContext sheet) async {
@@ -1039,6 +1064,12 @@ class _ConfirmScreenState extends ConsumerState<ConfirmScreen> {
                         const SizedBox(height: Space.lg),
                         for (var i = 0; i < _meal.items.length; i++)
                           _itemCard(i),
+                        TextButton.icon(
+                          key: const Key('add-from-foods'),
+                          icon: const Icon(Icons.add),
+                          onPressed: _busy ? null : _addFromFoods,
+                          label: const Text('Add from my foods'),
+                        ),
                         if (!widget.editing)
                           TextButton.icon(
                             key: const Key('reanalyze-button'),
