@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
 const defaultModel = 'claude-sonnet-5-5';
@@ -34,7 +35,10 @@ class AppConfig {
   AppConfig({
     required this.secure,
     required this.prefs,
-    this.dartDefineApiKey = const String.fromEnvironment('ANTHROPIC_API_KEY'),
+    // A dart-define would bake the key into the APK: ignored in release.
+    this.dartDefineApiKey = kReleaseMode
+        ? ''
+        : const String.fromEnvironment('ANTHROPIC_API_KEY'),
   });
 
   final SecureStore secure;

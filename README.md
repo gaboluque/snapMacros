@@ -71,6 +71,8 @@ adb install -r build/app/outputs/flutter-apk/app-release.apk
 
 For a debug build use `flutter build apk --debug` and install `app-debug.apk`.
 
+Release builds are minified. They are signed with `android/key.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`; gitignored) when it exists; without it the release APK is signed with the debug key, which is fine for sideloading on your own phone but not for sharing. Never pass your API key with `--dart-define` to a build you share: release builds ignore it anyway.
+
 ## Health Connect and Samsung Health sync
 
 1. Make sure Health Connect is installed (built in on Android 14+; a Play Store app on older versions). Settings shows its status.

@@ -7,6 +7,33 @@ void main() {
     'android/app/src/main/AndroidManifest.xml',
   ).readAsStringSync();
 
+  test(
+    'main manifest declares INTERNET (release builds have no debug one)',
+    () {
+      expect(manifest, contains('android.permission.INTERNET'));
+    },
+  );
+
+  test('app data is not backed up or transferred', () {
+    expect(manifest, contains('android:allowBackup="false"'));
+  });
+
+  test('release build: signing from key.properties, shrinking on', () {
+    final gradle = File('android/app/build.gradle.kts').readAsStringSync();
+    expect(gradle, contains('key.properties'));
+    expect(gradle, contains('isMinifyEnabled = true'));
+    expect(gradle, contains('isShrinkResources = true'));
+    expect(File('android/app/proguard-rules.pro').existsSync(), true);
+    expect(gradle, isNot(contains('TODO')));
+  });
+
+  test('pubspec has a real description', () {
+    expect(
+      File('pubspec.yaml').readAsStringSync(),
+      isNot(contains('A new Flutter project')),
+    );
+  });
+
   test('declares the Health Connect and camera permissions', () {
     for (final p in [
       'android.permission.health.READ_NUTRITION',
